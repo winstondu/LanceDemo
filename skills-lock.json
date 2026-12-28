@@ -1,0 +1,13 @@
+{
+  "skills": {
+    "cf-cli": {
+      "commit": "632f781b4a1f889050af7dbf70e83375135ba1ad",
+      "computedHash": "8e98793542b60a7c4a12496e90915ef4cf6d55fe8707061429cb4b0d6c6b0f3c",
+      "installMode": "copy",
+      "skillPath": "skills/cf-cli/SKILL.md",
+      "source": "cloudflare/skills",
+      "sourceType": "github"
+    }
+  },
+  "version": 2
+}
