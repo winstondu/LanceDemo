@@ -194,7 +194,9 @@ function PlanDrawingImpl({ plan, metrics, views, selectedRoomId, highlightWorker
         const view = views.get(space.roomId!);
         if (!view) return null;
         const waiting = pending.has(view.room.id);
-        const outside = (filterUnassigned && !view.unassigned) || (dimIdle === true && view.job === null);
+        // the selected worker's rooms are never faded: in the Assign tool they are what the supervisor is looking at
+        const theirs = highlightWorkerId !== null && view.job?.assigneeId === highlightWorkerId;
+        const outside = !theirs && ((filterUnassigned && !view.unassigned) || (dimIdle === true && view.job === null));
         if (!waiting && !outside) return null;
         return <Path key={space.id} d={paths.get(space.id)} fill="#FFFFFF" fillOpacity={waiting ? 0.5 : 0.68} />;
       })}
@@ -218,7 +220,7 @@ function PlanDrawingImpl({ plan, metrics, views, selectedRoomId, highlightWorker
             if (!view || view.job?.assigneeId !== highlightWorkerId) return null;
             return (
               <G key={space.id}>
-                <Path d={paths.get(space.id)} fill="none" stroke="#FFFFFF" strokeWidth={pen * 6} strokeLinejoin="round" />
+                <Path d={paths.get(space.id)} fill={colors.mapHighlightFill} fillOpacity={0.22} stroke="#FFFFFF" strokeWidth={pen * 6} strokeLinejoin="round" />
                 <Path d={paths.get(space.id)} fill="none" stroke={colors.mapHighlight} strokeWidth={pen * 3.6} strokeLinejoin="round" />
               </G>
             );

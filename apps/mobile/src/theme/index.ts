@@ -16,6 +16,8 @@ export const colors = {
   /** Map: selected room outline; worker's rooms highlight. */
   mapSelection: PALETTE.selection,
   mapHighlight: "#111111",
+  /** Wash over the selected worker's rooms in the Assign tool. */
+  mapHighlightFill: "#F5C518",
   mapWall: "#3A3A3A",
   mapFloor: "#FAFAF8",
   mapCorridor: "#F0F0EC",
