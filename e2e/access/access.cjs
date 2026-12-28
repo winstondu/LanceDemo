@@ -487,6 +487,63 @@ const groups = {
 		ok((await text(page, "admin-hotel")) === ctx.hotel.name, "admin login on a bound hotel starts with that hotel selected");
 	},
 
+	/** [C8] "I have a code" on an unbound phone: the code waits while an admin approves the phone; it never binds the phone itself. */
+	async bindcode(ctx) {
+		const admin = await phone();
+		await bindAsAdmin(admin, ctx.hotel.id);
+		await tap(admin, "admin-new-staff");
+		await fill(admin, "person-name", "Nora Quist");
+		await tap(admin, "role-housekeeper");
+		await tap(admin, "new-staff-submit");
+		await seen(admin, "issued-code");
+		const staffCode = await text(admin, "issued-code");
+		await tap(admin, "new-staff-done");
+
+		const approveNext = async (page) => {
+			await seen(page, "request-code");
+			const requestCode = await text(page, "request-code");
+			await tap(admin, "admin-approve");
+			await fill(admin, "request-code-input", requestCode);
+			await tap(admin, "request-code-submit");
+			await seen(admin, "review-request");
+			ok((await admin.locator(`${id("review-phone")}:visible`).count()) === 1 && (await admin.locator(`${id("review-person")}:visible`).count()) === 0, "the admin is asked for the phone only");
+			await tap(admin, "review-approve");
+			await seen(admin, "admin-panel");
+		};
+
+		// a wrong code: the phone is still approved (the admin decided that), and the code is refused afterwards
+		const wrong = await phone();
+		await tap(wrong, "bind-new-property");
+		await tap(wrong, "bind-code");
+		await seen(wrong, "bind-code-entry");
+		await fill(wrong, "bind-code-input", "ABCDEFGH");
+		await tap(wrong, "bind-code-submit");
+		await seen(wrong, "request-then-pin");
+		ok(await bodyHas(wrong, "Show this code to your admin"), "[C8] typing a code does not bind the phone: a phone request follows");
+		await approveNext(wrong);
+		await seen(wrong, "code-entry");
+		ok(await bodyHas(wrong, "That code isn't recognised."), "[C8] a wrong code is explained once the phone is approved, and can be corrected");
+
+		// the real code
+		const fresh = await phone();
+		await tap(fresh, "bind-new-property");
+		await tap(fresh, "bind-code");
+		await fill(fresh, "bind-code-input", staffCode);
+		await shot(fresh, "access-50-bind-code-entry");
+		await tap(fresh, "bind-code-submit");
+		await seen(fresh, "request-then-pin");
+		await shot(fresh, "access-51-bind-code-request");
+		await approveNext(fresh);
+		await seen(fresh, "create-pin");
+		ok(await bodyHas(fresh, "Welcome, Nora"), "[C8] after the phone is approved the code is checked and names the person");
+		await shot(fresh, "access-52-bind-code-create-pin");
+		await enterPin(fresh, "2468");
+		await fresh.locator("text=Enter the same 4 digits again.").waitFor();
+		await enterPin(fresh, "2468");
+		await seen(fresh, "tab-work");
+		ok((await phoneState(fresh)).session.staff.name === "Nora Quist", "[C8] I have a code on an unbound phone: phone approved, PIN created, signed on");
+	},
+
 	/** [B7] in software: a second browser whose fake camera films the QR code on the requester's screen. */
 	async scan(ctx) {
 		const requester = await phone({ framed: true });

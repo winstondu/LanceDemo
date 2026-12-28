@@ -50,6 +50,7 @@ Open app
 └── Bind a new property
     ├── Staff
     │   ├── Bind this phone -> request code -> approval
+    │   ├── I have a code -> request code -> approval -> create PIN
     │   └── Sign up and bind this phone -> request code -> approval -> create PIN
     └── Admin -> username and password (also binds the phone)
 ```
@@ -109,7 +110,13 @@ For a combined request, the admin can approve both parts, reject both, or approv
 2. Lance creates the account and shows a pre-approval code to pass on.
 3. On a bound phone, the person taps **I have a code**, enters it, and creates a PIN.
 
-The code works once, expires after 7 days, and approves the person only. On an unbound phone, they first make a phone request. This way, a leaked code can't give an unknown phone access to the hotel.
+The code works once, expires after 7 days, and approves the person only. This way, a leaked code can't give an unknown phone access to the hotel.
+
+**On an unbound phone**, the person chooses **Bind a new property**, then **I have a code**:
+
+1. They enter the code. It can't be checked yet, because the phone has no hotel to check it against.
+2. The app shows a request code for the phone only, as in Flow A, and an admin approves the phone.
+3. The app then checks the pre-approval code against that hotel and the person creates a PIN. A wrong code is explained at this point and can be corrected; the phone stays bound, because the admin approved it.
 
 ### Flow D: Forgotten or locked PIN
 

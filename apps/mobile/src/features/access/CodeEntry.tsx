@@ -1,26 +1,30 @@
 /** OWNER: app-access. "I have a code": a pre-approval code or a PIN reset code, then create a PIN. */
 import { useMutation } from "@tanstack/react-query";
 import { useLocalSearchParams, useRouter } from "expo-router";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { View } from "react-native";
 import { describeError, queryClient } from "@/api";
 import { routes } from "@/navigation/routes";
 import { spacing } from "@/theme";
 import { AppText, Button, Header, Screen } from "@/ui";
-import { isCompleteCode } from "./logic";
+import { formatCodeInput, isCompleteCode } from "./logic";
 import { CodeField } from "./parts/CodeField";
 import { useGoBack } from "./parts/go-back";
 import { codeCheckQuery } from "./use-code-check";
 
 export default function CodeEntry() {
-  const { propertyId } = useLocalSearchParams<{ propertyId: string }>();
+  const { propertyId, code: given } = useLocalSearchParams<{ propertyId: string; code?: string }>();
   const router = useRouter();
   const back = useGoBack(routes.property(propertyId));
-  const [code, setCode] = useState("");
+  const [code, setCode] = useState(() => (given ? formatCodeInput(given) : ""));
   const check = useMutation({
     mutationFn: () => queryClient.fetchQuery({ ...codeCheckQuery(propertyId, code), staleTime: 0 }),
     onSuccess: () => router.push(routes.createPin(propertyId, code)),
   });
+  // A code typed before this phone was bound arrives filled in: check it straight away.
+  useEffect(() => {
+    if (given && isCompleteCode(given)) check.mutate();
+  }, []);
   const submit = () => {
     if (isCompleteCode(code) && !check.isPending) check.mutate();
   };

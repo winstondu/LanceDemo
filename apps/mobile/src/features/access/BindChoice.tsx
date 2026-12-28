@@ -15,7 +15,8 @@ export default function BindChoice() {
       <AppText variant="small">This phone can be used with a hotel once an admin approves it.</AppText>
       <SectionLabel>Staff</SectionLabel>
       <View style={{ gap: spacing.md }}>
-        <OptionRow icon="phone-portrait-outline" title="Bind this phone" body="You already have an account, or a code from your admin." testID="bind-phone" onPress={() => router.push(routes.bindRequest(false))} />
+        <OptionRow icon="phone-portrait-outline" title="Bind this phone" body="You already have an account here." testID="bind-phone" onPress={() => router.push(routes.bindRequest(false))} />
+        <OptionRow icon="ticket-outline" title="I have a code" body="Your admin gave you a code. An admin approves this phone, then you create a PIN." testID="bind-code" onPress={() => router.push(routes.bindCode)} />
         <OptionRow icon="person-add-outline" title="Sign up and bind this phone" body="You're new here." testID="bind-signup" onPress={() => router.push(routes.bindRequest(true))} />
       </View>
       <SectionLabel>Admin</SectionLabel>

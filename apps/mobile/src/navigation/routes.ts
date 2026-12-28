@@ -23,13 +23,16 @@ export const routes = {
   /** Staff request from an unbound phone. `signup` = "Sign up and bind this phone". */
   bindRequest: (signup: boolean) => `/bind/request?signup=${signup ? "1" : "0"}` as Href,
   bindAdmin: "/bind/admin" as Href,
+  /** "I have a code" on an unbound phone: the code is kept while an admin approves the phone. */
+  bindCode: "/bind/code" as Href,
 
   // signed out · a bound property (app-access)
   /** Staff / Admin choice and "Who are you?" for a bound hotel. */
   property: (propertyId: string) => `/property/${p(propertyId)}` as Href,
   pin: (propertyId: string, staffId: string) => `/property/${p(propertyId)}/pin?staffId=${p(staffId)}` as Href,
   signup: (propertyId: string) => `/property/${p(propertyId)}/signup` as Href,
-  code: (propertyId: string) => `/property/${p(propertyId)}/code` as Href,
+  /** "I have a code". With `code` the field is filled in and checked at once (the unbound-phone flow arrives this way). */
+  code: (propertyId: string, code?: string) => `/property/${p(propertyId)}/code${code ? `?code=${p(code)}` : ""}` as Href,
   propertyAdmin: (propertyId: string) => `/property/${p(propertyId)}/admin` as Href,
   /** Create and confirm a PIN with a one-time code (from "I have a code" or an approved request). */
   createPin: (propertyId: string, code: string) => `/create-pin?propertyId=${p(propertyId)}&code=${p(code)}` as Href,
