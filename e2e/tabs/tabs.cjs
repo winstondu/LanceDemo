@@ -6,7 +6,7 @@
  *   LANCE_URL=http://127.0.0.1:8920 LANCE_ADMIN_URL=http://lance-admin.localhost:8920 node e2e/tabs/tabs.cjs
  *   LANCE_URL=https://lance.winstondu.com LANCE_ADMIN_URL=https://lance-admin.winstondu.com node e2e/tabs/tabs.cjs
  *
- *   ONLY=story,map       some groups: story, access, map, assign, work, live, storage, admin, reset, look
+ *   ONLY=story,map       some groups: story, access, map, assign, work, double, live, storage, admin, reset, look
  *   LANCE_SHOTS_DIR=dir  where the pictures go (default: LANCE_E2E_OUT or e2e/out)
  *
  * It RESETS THE DEMO before every group and at the end. IDs in brackets are rows of
@@ -660,6 +660,23 @@ const groups = {
 		await seen(sam, "work-screen");
 		const after = (await board(map)).rooms.find((r) => r.number === "305");
 		ok((await until(async () => (await sam.locator('[data-testid="work-section-work_order"] [data-testid="work-job-job_wo_305_ac"]').count()) === 0)) && after.jobs.find((j) => j.id === "job_wo_305_ac").state === "completed" && after.statusCode === before.statusCode, "[G6] maintenance completes the 305 work order: it leaves the open list, the room stays dirty");
+	},
+
+	/** An impatient double tap must act once and must not show an error. */
+	async double() {
+		const maya = await signedOn("Maya");
+		const falseError = (page) => says(page, /changed on another phone/, 1500);
+		await maya.locator('[data-testid="work-job-job_clean_103"]:visible').click();
+		await loc(maya, "work-start").dblclick();
+		let error = await falseError(maya);
+		if (error) await shot(maya, "16-double-tap-start");
+		ok(!error && (await here(maya, "work-timer")), "a double tap on Start clean starts it once, without an error", "it started, but the phone says \"This changed on another phone. It's up to date now.\"");
+		const sam = await signedOn("Sam");
+		await sam.locator('[data-testid="work-job-job_wo_305_ac"]:visible').click();
+		await loc(sam, "work-complete").dblclick();
+		error = await falseError(sam);
+		if (error) await shot(sam, "16b-double-tap-complete");
+		ok(!error && (await here(sam, "work-screen")), "a double tap on Complete work order completes it once and returns to My work", "it completed, but the phone stays on the job with \"This changed on another phone. It's up to date now.\"");
 	},
 
 	async live() {

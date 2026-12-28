@@ -79,7 +79,8 @@ async function main() {
 	try {
 		// 1
 		const p1 = await phone();
-		ok(await shows(p1, "no-properties"), "a new tab is an unbound phone");
+		// The empty list arrives after the hotels request, which takes longer over the internet than locally.
+		ok(await until(() => shows(p1, "no-properties")), "a new tab is an unbound phone");
 		await adminLogin(p1);
 		ok((await text(p1, "admin-hotel")) === hotel.property.name, "1  phone 1: admin login binds the phone to Demo Hotel");
 		await shot(p1, "story-1-admin");
