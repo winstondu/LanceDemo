@@ -6,14 +6,14 @@ The app is built and deployed: https://lance.winstondu.com, with its admin conso
 
 ## Status on 2026-12-28
 
-**The main story passes on the deployed site, and every automated check passes on a local stack. Most checks have not been repeated on the deployed site since its database was replaced, and nothing has been tried on a real phone.**
+**The main story and the full acceptance suite pass on the deployed site, and every automated check passes on a local stack. Nothing has been tried on a real phone.** In the per-check tables below, a Live result of "earlier" predates this last run; the acceptance suite has since passed on the current version.
 
 | Where | What ran | Result |
 |---|---|---|
 | Local, the committed code | `npm run typecheck`, `npm test` | Pass: 259 tests |
 | Local, the committed code | `npm run e2e`: all seven browser suites (Chromium) | Pass. The largest, `tabs`, has 213 checks |
-| Live, the current version (`dbd80278`, deployed 08:27 UTC) | `smoke`, `story`, `admin` with every reset button, and the `cpu` group of `tabs` | Pass |
-| Live, the current version | `access`, `work`, `map` and the other groups of `tabs` | **Not run** |
+| Live, the current version (`9c9316de`, deployed 08:51 UTC) | `smoke`, `story`, `admin`, and every group of `tabs` (the acceptance suite: 214 checks, all phones as tabs of one browser) | Pass |
+| Live, the current version | the separate `access`, `work` and `map` suites | **Not run** (their P0 checks are covered by `tabs`) |
 | Real iPhone, Android phone or camera | | **Not run** |
 
 How the deployed site got here, oldest first:
@@ -21,6 +21,7 @@ How the deployed site got here, oldest first:
 1. **First version (06:14 UTC).** `tabs` passed 208 of 209 checks; the failure was a double tap on Start clean showing an error, since fixed. `story`, `work` and `map` passed. `access` and `admin` stopped part way when the server answered a reset with an error page.
 2. **Sign-ins failing at random.** Hashing passwords in the Worker went over Cloudflare's CPU limit. Hashing moved into a Durable Object.
 3. **Nothing could be saved (07:57 to 08:16 UTC, when last checked).** The account had used up D1's free daily allowance of written rows, so binding a phone and resetting failed with HTTP 503. This was the result of the last full live verification, which therefore **failed**. The database then moved from D1 to a Durable Object, and the current version was deployed.
+4. **Tables failing at random (08:51 UTC).** About 1 request in 25 that ran several database queries at once failed with "Network connection lost". Queries within a request now run one at a time (`apps/api/src/lib/db.ts`); 280 repeat requests then showed no failures, and the acceptance suite passed.
 
 The new database has a daily allowance too: 100,000 written rows, shared with any other Durable Objects in the account. Running the suites against the live site in a loop could use it up and stop the demo until midnight UTC. See [docs/DEV.md](docs/DEV.md).
 
