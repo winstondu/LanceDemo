@@ -2,7 +2,7 @@ import { LIVE_CLOSE } from "@lance/shared";
 import { eq } from "drizzle-orm";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { accessRequests, installationProperties, jobs, properties, shifts, staff, staffCodes, TABLES_DELETE_ORDER } from "../../src/db/schema";
-import { d1, db } from "../../src/lib/db";
+import { rawDb, db } from "../../src/lib/db";
 import { hashSecret, verifySecret } from "../../src/lib/crypto";
 import { VIEW_NAMES } from "../../src/admin/views";
 import { demoSignIns, seed } from "../../src/seed/index";
@@ -81,7 +81,7 @@ describe("status and views", () => {
 		expect(status).toBe(200);
 		expect(json).toMatchObject({
 			ok: true,
-			d1: { ok: true },
+			database: { ok: true },
 			durableObject: { ok: true },
 			appUrl: "https://lance.winstondu.com",
 			requests: { open: 1, connected: 0 },
@@ -121,7 +121,7 @@ describe("status and views", () => {
 		await addRequest(phone.id);
 		const hashes = new Set<string>();
 		for (const [table, column] of [["admins", "password_hash"], ["staff", "pin_hash"], ["installations", "secret_hash"], ["sessions", "token_hash"], ["access_requests", "code_hash"], ["access_requests", "connect_secret_hash"], ["staff_codes", "code_hash"]]) {
-			const { results } = await d1().prepare(`SELECT ${column} AS h FROM ${table}`).all<{ h: string }>();
+			const { results } = await rawDb().prepare(`SELECT ${column} AS h FROM ${table}`).all<{ h: string }>();
 			expect(results.length, `${table}.${column}`).toBeGreaterThan(0);
 			for (const { h } of results) hashes.add(h);
 		}
@@ -143,7 +143,7 @@ describe("status and views", () => {
 		expect(floors[0]).toMatchObject({ roomCount: 2, plan: { width: 300, spaces: [{ label: "101", status: { code: "VD" } }, { label: "Corridor", status: null, orphan: false }] } });
 	});
 	it("still answers when the database is empty", async () => {
-		await d1().batch(TABLES_DELETE_ORDER.map((t) => d1().prepare(`DELETE FROM ${t}`)));
+		await rawDb().batch(TABLES_DELETE_ORDER.map((t) => rawDb().prepare(`DELETE FROM ${t}`)));
 		for (const path of READS) expect((await admin("GET", path)).status, path).toBe(200);
 		expect((await admin("GET", "/api/status")).json).toMatchObject({ ok: true, seeded: false, hotels: [] });
 	});

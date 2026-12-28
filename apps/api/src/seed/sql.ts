@@ -1,17 +1,17 @@
 /**
  * Bulk writes for the seed. OWNER: seed stream.
  *
- * D1 allows 100 bound parameters per statement, so a multi-row INSERT of a wide table needs many
+ * A statement takes at most 100 bound parameters, so a multi-row INSERT of a wide table needs many
  * statements. The seed instead passes ALL rows of a table as one JSON parameter and lets SQLite
  * unpack it:
  *
  *   INSERT INTO jobs (id, room_id, …) SELECT json_extract(value, '$.id'), … FROM json_each(?1)
  *
  * One statement and one parameter per table, whatever the row count, so a whole reset is a single
- * atomic D1 batch of about 35 statements.
+ * atomic batch of about 35 statements.
  *
- * A reset must also be CHEAP. D1's free plan allows 100,000 written rows a day for the whole
- * account, counting every index entry, and once that is used up D1 refuses writes until midnight
+ * A reset must also be CHEAP. The free plan allows 100,000 written rows a day for the whole
+ * account, counting every index entry, and once that is used up storage refuses writes until midnight
  * UTC. Deleting and re-inserting both hotels cost about 1,500 written rows per reset, which a day
  * of browser checks used up. So a reset now writes only the difference from the seed: rows added
  * since are deleted (deleteOthers), rows that differ are put back and rows that are already right
@@ -19,12 +19,12 @@
  */
 import { getTableColumns, getTableName } from "drizzle-orm";
 import type { SQLiteColumn, SQLiteTable } from "drizzle-orm/sqlite-core";
-import { d1 } from "../lib/db";
+import { rawDb } from "../lib/db";
 
 /**
  * "insert" and "replace" write every row. `{ upsertOn }` writes only what differs: a row that is
  * missing is inserted, a row whose values differ is updated, and a row that is already right is
- * left alone, so it does not count as a written row (D1 bills, and on the free plan limits, rows
+ * left alone, so it does not count as a written row (storage bills, and on the free plan limits, rows
  * written per day). `keep` names columns that are set on insert but never changed on a row that exists.
  */
 type Mode = "insert" | "replace" | { upsertOn: string[]; keep?: string[] };
@@ -59,7 +59,7 @@ export function writeRows<T extends SQLiteTable>(table: T, rows: ReadonlyArray<T
 				? "DO NOTHING"
 				: `DO UPDATE SET ${changing.map((n) => `${n} = excluded.${n}`).join(", ")} WHERE ${changing.map((n) => `${getTableName(table)}.${n} IS NOT excluded.${n}`).join(" OR ")}`;
 	}
-	return d1().prepare(sql).bind(JSON.stringify(payload));
+	return rawDb().prepare(sql).bind(JSON.stringify(payload));
 }
 
 /**
@@ -71,20 +71,20 @@ export function deleteOthers<T extends SQLiteTable>(table: T, rows: ReadonlyArra
 	const properties = key.map((name) => columns.find(([, column]) => column.name === name)![0]);
 	const keys = rows.map((row) => properties.map((property) => String((row as Record<string, unknown>)[property])).join("\u001f"));
 	const expression = key.length === 1 ? key[0]! : key.join(" || char(31) || ");
-	return d1()
+	return rawDb()
 		.prepare(`DELETE FROM ${getTableName(table)} WHERE ${expression} NOT IN (SELECT value FROM json_each(?1))`)
 		.bind(JSON.stringify(keys));
 }
 
 export function run(sql: string, ...params: unknown[]): D1PreparedStatement {
-	const statement = d1().prepare(sql);
+	const statement = rawDb().prepare(sql);
 	return params.length > 0 ? statement.bind(...params) : statement;
 }
 
-/** Run the statements as ONE atomic batch (nulls are skipped). Returns the rows D1 counted as written. */
+/** Run the statements as ONE atomic batch (nulls are skipped). Returns the rows counted as written. */
 export async function batch(statements: Array<D1PreparedStatement | null>): Promise<number> {
 	const list = statements.filter((s): s is D1PreparedStatement => s !== null);
 	if (list.length === 0) return 0;
-	const results = await d1().batch(list);
+	const results = await rawDb().batch(list);
 	return results.reduce((sum, result) => sum + (result.meta?.rows_written ?? 0), 0);
 }

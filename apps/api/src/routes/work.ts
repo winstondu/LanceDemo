@@ -3,7 +3,7 @@
  * Floors, plans, board with workloads, activity, my jobs, job detail, start / complete / stop /
  * notes, assignments, undo, and the hotel's live socket.
  *
- * Reads go straight to D1. Every write is a command sent to the hotel's PropertyDO
+ * Reads go straight to the database. Every write is a command sent to the hotel's PropertyDO
  * (`sendPropertyCommand`), which runs them one at a time; see do/property-do.ts and
  * routes/work/commands.ts. Shift, time-left and "today" rules use the hotel's demo clock
  * (properties.demo_now); timers use real time (jobs.started_at).

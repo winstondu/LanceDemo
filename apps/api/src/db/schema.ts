@@ -1,5 +1,5 @@
 /**
- * The D1 schema (TECH_PLAN.md "Data schema"). IDs are text, times are UTC milliseconds,
+ * The database schema (TECH_PLAN.md "Data schema"). IDs are text, times are UTC milliseconds,
  * dates are hotel-local YYYY-MM-DD. Every operational table has a property_id.
  *
  * Change this file, then run `npm run db:generate -w @lance/api` to add a migration.

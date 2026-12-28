@@ -12,10 +12,10 @@ import { broadcastToProperty, endPropertySessions } from "../src/lib/live";
 import { ADMIN_ORIGIN, call, openSocket, record } from "./helpers";
 
 describe("health and routing", () => {
-	it("reports D1 and a Durable Object round trip", async () => {
+	it("reports the database and a Durable Object round trip", async () => {
 		const res = await call("GET", "/api/health");
 		expect(res.status).toBe(200);
-		expect(res.json).toMatchObject({ ok: true, d1: { ok: true, tables: TABLES_DELETE_ORDER.length }, writes: { ok: true }, durableObject: { ok: true }, seeded: false });
+		expect(res.json).toMatchObject({ ok: true, database: { ok: true, tables: TABLES_DELETE_ORDER.length }, writes: { ok: true }, durableObject: { ok: true }, seeded: false });
 		expect(endpoints.health.response.safeParse(res.json).success).toBe(true);
 	});
 	it("routes the admin hostname to the admin console and everything else to the app", async () => {
@@ -23,7 +23,7 @@ describe("health and routing", () => {
 		expect(admin.status).toBe(200);
 		expect(String(admin.json)).toContain("Lance demo admin");
 		// /api on the admin host is not the app API
-		expect((await call("GET", "/api/health", { origin: ADMIN_ORIGIN })).json?.d1).toBeUndefined();
+		expect((await call("GET", "/api/health", { origin: ADMIN_ORIGIN })).json?.database).toBeUndefined();
 		expect((await call("GET", "/", { origin: "http://localhost:8787", headers: { "X-Lance-Host": "admin" } })).status).toBe(200);
 	});
 	it("answers unknown API routes with the error envelope", async () => {
@@ -200,7 +200,6 @@ describe("property live socket", () => {
 
 describe("environment", () => {
 	it("has the bindings the code relies on", () => {
-		expect(env.DB).toBeDefined();
 		expect(env.HASH_SECRET).toBeTruthy();
 	});
 });

@@ -1,9 +1,9 @@
-/** Backend status for the console: D1, a Durable Object round trip, hotels, live phones, version. */
+/** Backend status for the console: the database, a Durable Object round trip, hotels, live phones, version. */
 import { formatDemoTime, serviceDateAt } from "@lance/shared";
 import { env } from "cloudflare:workers";
 import { inArray } from "drizzle-orm";
 import { accessRequests, properties, TABLES_DELETE_ORDER, type TableName } from "../db/schema";
-import { assertWritable, d1, db } from "../lib/db";
+import { assertWritable, rawDb, db } from "../lib/db";
 import { errorText, explainStorage, isStorageRefusal } from "../lib/errors";
 import { accessRequestStub, propertyStub } from "../lib/live";
 import { VERSION } from "../routes/health";
@@ -26,9 +26,9 @@ async function check<T>(fn: () => Promise<T>): Promise<Check<T>> {
 }
 const without = ({ ok, ms, error }: Check<unknown>) => ({ ok, ms, error });
 
-/** Rows in every table, in one round trip (sub-selects, because D1 limits the parts of a UNION). */
+/** Rows in every table, in one round trip (sub-selects, simpler than a UNION per table). */
 export async function tableCounts(): Promise<Record<TableName, number>> {
-	const row = await d1()
+	const row = await rawDb()
 		.prepare(`SELECT ${TABLES_DELETE_ORDER.map((t) => `(SELECT count(*) FROM ${t}) AS ${t}`).join(", ")}`)
 		.first<Record<TableName, number>>();
 	return row!;
@@ -65,8 +65,8 @@ export async function loadStatus() {
 		ok: counts.ok && writes.ok && durableObject.ok && hotels.ok,
 		time: Date.now(),
 		version: { name: VERSION, id: env.CF_VERSION?.id ?? "", deployedAt: env.CF_VERSION?.timestamp ?? "" },
-		d1: without(counts),
-		/** Reads can work while changes are refused (D1's daily write limit); then nothing in the demo can be saved. */
+		database: without(counts),
+		/** Reads can work while changes are refused (the storage's daily allowance of written rows); then nothing in the demo can be saved. */
 		writes: without(writes),
 		durableObject: without(durableObject),
 		seeded: (counts.value?.properties ?? 0) > 0,

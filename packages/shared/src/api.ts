@@ -305,8 +305,9 @@ export const HealthResponse = z.object({
   ok: z.boolean(),
   time: TimestampSchema,
   version: z.string(),
-  d1: z.object({ ok: z.boolean(), ms: z.number(), tables: z.number().int().optional(), error: z.string().optional() }),
-  /** Can the database be written to? (It can answer reads and still refuse writes: D1's daily write limit.) Checked at most once a minute. */
+  /** The relational database (SQLite in one Durable Object): can it be read? */
+  database: z.object({ ok: z.boolean(), ms: z.number(), tables: z.number().int().optional(), error: z.string().optional() }),
+  /** Can the database be written to? (Storage on the free plan has a daily allowance of written rows.) The latest real write, or a test change at most once a minute. */
   writes: z.object({ ok: z.boolean(), ms: z.number(), error: z.string().optional() }).optional(),
   durableObject: z.object({ ok: z.boolean(), ms: z.number(), error: z.string().optional() }),
   seeded: z.boolean(),

@@ -1,11 +1,11 @@
 /**
  * PropertyDO: one per hotel (name = property id). OWNER: api-work.
  *
- * All changes to jobs and assignments go through this object: Worker → PropertyDO → D1 → broadcast.
+ * All changes to jobs and assignments go through this object: Worker → PropertyDO → database → broadcast.
  *
- *   - `command(...)`: a strict queue. A Durable Object lets other requests in while it awaits D1,
+ *   - `command(...)`: a strict queue. A Durable Object lets other requests in while it awaits the database,
  *     so single-threading alone does not prevent races. Each command therefore runs to the end
- *     (read, check the shared rules, one atomic D1 batch guarded by the job's version, broadcast
+ *     (read, check the shared rules, one atomic batch guarded by the job's version, broadcast
  *     "board.delta") before the next one starts. A command that fails does not hold up the ones
  *     behind it. The rules and the write are in routes/work/commands.ts.
  *   - live sockets with WebSocket hibernation: the first message carries the session token

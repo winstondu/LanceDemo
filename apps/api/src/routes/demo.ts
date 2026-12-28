@@ -2,7 +2,7 @@
 import { DEMO_ADMIN, DEMO_NOW_MS, endpoints, serviceDateAt, type DemoInfoResponseT, type ResetScope } from "@lance/shared";
 import { Hono } from "hono";
 import type { AppEnv } from "../lib/auth";
-import { d1 } from "../lib/db";
+import { rawDb } from "../lib/db";
 import { route } from "../lib/route";
 import { clearAccessData, resetAll, resetStaffAndPins, resetWorkData, seededPeople } from "../seed/index";
 
@@ -15,15 +15,15 @@ export const demoRoutes = new Hono<AppEnv>();
  * person chose a new PIN).
  */
 route(demoRoutes, endpoints.demoInfo, async () => {
-	const [hotels, people, usedCodes] = await d1().batch<Record<string, unknown>>([
-		d1().prepare(
+	const [hotels, people, usedCodes] = await rawDb().batch<Record<string, unknown>>([
+		rawDb().prepare(
 			`SELECT p.id, p.name, p.timezone, p.demo_now,
 			        (SELECT count(*) FROM floors f WHERE f.property_id = p.id) AS floor_count,
 			        (SELECT count(*) FROM rooms r WHERE r.property_id = p.id) AS room_count
 			 FROM properties p ORDER BY p.sort_order, p.name`,
 		),
-		d1().prepare("SELECT id, property_id, name, role, pin_hash IS NOT NULL AS has_pin, locked_at, seeded FROM staff WHERE status = 'active' ORDER BY sort_order, created_at, name"),
-		d1().prepare("SELECT DISTINCT staff_id FROM staff_codes WHERE used_at IS NOT NULL"),
+		rawDb().prepare("SELECT id, property_id, name, role, pin_hash IS NOT NULL AS has_pin, locked_at, seeded FROM staff WHERE status = 'active' ORDER BY sort_order, created_at, name"),
+		rawDb().prepare("SELECT DISTINCT staff_id FROM staff_codes WHERE used_at IS NOT NULL"),
 	]);
 	const changedPin = new Set(usedCodes!.results.map((row) => row.staff_id as string));
 	const demoNow = (hotels!.results[0]?.demo_now as number | undefined) ?? DEMO_NOW_MS;

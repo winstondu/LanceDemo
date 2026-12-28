@@ -25,7 +25,7 @@ import { toPropertySummary, toStaffPublic } from "../../lib/mappers";
 
 export type Statement = BatchItem<"sqlite">;
 
-/** Run statements as one atomic D1 batch. */
+/** Run statements as one atomic batch. */
 export async function runBatch(statements: Statement[]): Promise<void> {
 	if (statements.length === 0) return;
 	await db().batch(statements as [Statement, ...Statement[]]);
@@ -92,7 +92,7 @@ export function bindStatement(installationId: string, propertyId: string, adminI
 /** Each staff member's shift on the hotel's service date. */
 export async function shiftsByStaff(staffIds: string[], serviceDate: string): Promise<Map<string, ShiftRow>> {
 	const out = new Map<string, ShiftRow>();
-	// D1 allows 100 bound parameters per statement.
+	// At most 100 bound parameters per statement.
 	for (let i = 0; i < staffIds.length; i += 90) {
 		const rows = await db()
 			.select()

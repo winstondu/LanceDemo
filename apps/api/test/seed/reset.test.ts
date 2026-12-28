@@ -4,12 +4,13 @@ import { DEMO_ADMIN, DEMO_DATE, DEMO_NOW_MS, DemoInfoResponse, LIVE_CLOSE, Reset
 import { beforeAll, describe, expect, it } from "vitest";
 import { TABLES_DELETE_ORDER } from "../../src/db/schema";
 import { createSession } from "../../src/lib/auth";
+import { rawDb } from "../../src/lib/db";
 import { hashSecret, keyedHash, randomToken, verifySecret } from "../../src/lib/crypto";
 import { clearAccessData, demoSignIns, resetAll, resetStaffAndPins, resetWorkData, seedData, seedIfEmpty } from "../../src/seed";
 import { DEMO_HOTEL_ID, HARBOR_INN_ID } from "../../src/seed/hotel";
 import { call, openSocket, record } from "../helpers";
 
-const sql = env.DB;
+const sql = rawDb();
 const one = async <T = number>(query: string, ...params: unknown[]): Promise<T> => (await sql.prepare(query).bind(...params).raw<[T]>())[0]![0];
 const counts = async () => Object.fromEntries(await Promise.all(TABLES_DELETE_ORDER.map(async (table) => [table, await one(`SELECT count(*) FROM ${table}`)] as const)));
 /** Everything in the work tables, to compare a reset database with a fresh one. */

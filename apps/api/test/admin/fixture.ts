@@ -6,10 +6,10 @@ import {
 } from "../../src/db/schema";
 import { createSession } from "../../src/lib/auth";
 import { codeHash, hashSecret, keyedHash, randomId, randomToken } from "../../src/lib/crypto";
-import { d1, db } from "../../src/lib/db";
+import { rawDb, db } from "../../src/lib/db";
 
 export async function loadFixture() {
-	await d1().batch(TABLES_DELETE_ORDER.map((t) => d1().prepare(`DELETE FROM ${t}`)));
+	await rawDb().batch(TABLES_DELETE_ORDER.map((t) => rawDb().prepare(`DELETE FROM ${t}`)));
 	const now = Date.now();
 	const hotel = { timezone: "America/New_York", demoNow: DEMO_NOW_MS, maxRooms: 10, maxCheckouts: 6, maxFloors: 2 };
 	await db().insert(properties).values([

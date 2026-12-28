@@ -65,7 +65,7 @@ export const ERROR_CODES = {
   INTERNAL: { status: 500, about: "Unexpected failure. The message is a plain sentence; the cause is in the Worker's log (and in values.detail on the admin console only)." },
   STORAGE_UNAVAILABLE: {
     status: 503,
-    about: "The database is not accepting changes right now (for example the D1 free plan's daily write limit is used up). Reads still work. values.detail on the admin console only.",
+    about: "The database is not accepting changes right now (for example the free plan's daily allowance of written rows is used up). Reads still work. values.detail on the admin console only.",
   },
 } as const satisfies Record<string, { status: number; about: string }>;
 

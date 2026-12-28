@@ -5,10 +5,10 @@
  * The hotel itself is data in seed/hotel.ts (people, rooms, work) and seed/generated/floorplans.json
  * (geometry, written by floorplans/import.ts). This file only loads it.
  *
- * Every reset is ONE atomic D1 batch (see seed/sql.ts), so a reset either happens or does not, and
+ * Every reset is one atomic batch (see seed/sql.ts), so a reset either happens or does not, and
  * running one twice gives the same database. Phones are told afterwards, when the data is in place.
  *
- * A reset writes only what differs from the seed (seed/sql.ts says why: D1 limits written rows per
+ * A reset writes only what differs from the seed (seed/sql.ts says why: storage limits written rows per
  * day). Three things would otherwise change on every reset and are therefore kept when they are
  * already right: the password and PIN hashes (a new salt each time), the revisions of the seeded
  * events, and every row nobody touched.
@@ -16,7 +16,7 @@
 import { DEMO_ADMIN, DEMO_DATE, FloorPlanImportSchema, defaultShiftBounds, type FloorPlanImport, type ResetResult, type ResetScope } from "@lance/shared";
 import { adminProperties, admins, events, floorPlans, floors, jobs, notes, planSpaces, properties, rooms, shifts, staff } from "../db/schema";
 import { PBKDF2, hashSecret, verifySecret } from "../lib/crypto";
-import { d1 } from "../lib/db";
+import { rawDb } from "../lib/db";
 import { broadcastToAllProperties, cancelAccessRequest, endPropertySessions } from "../lib/live";
 import plansJson from "./generated/floorplans.json";
 import { HOTELS, SEED_STAFF, SEED_STAFF_IDS, buildSeed, type SeedData } from "./hotel";
@@ -38,14 +38,14 @@ export function seedData(realNow: number = Date.now()): SeedData {
 // ───────────────────────────── helpers ─────────────────────────────
 
 async function column<T = string>(sql: string, ...params: unknown[]): Promise<T[]> {
-	const statement = d1().prepare(sql);
+	const statement = rawDb().prepare(sql);
 	const result = await (params.length ? statement.bind(...params) : statement).raw<[T]>();
 	return result.map((row) => row[0]);
 }
 
 /** Current revision per hotel id (empty on a new database). */
 async function revisions(): Promise<Map<string, number>> {
-	const rows = await d1().prepare("SELECT id, revision FROM properties").all<{ id: string; revision: number }>();
+	const rows = await rawDb().prepare("SELECT id, revision FROM properties").all<{ id: string; revision: number }>();
 	return new Map(rows.results.map((r) => [r.id, r.revision]));
 }
 
@@ -70,7 +70,7 @@ async function hashFor(plain: string, stored: string | null | undefined): Promis
 
 /** PINs, hashed side by side: each derivation runs in one of a few Durable Objects (lib/crypto.ts), not in this request. */
 async function hashPins(data: SeedData): Promise<Map<string, string | null>> {
-	const stored = await d1().prepare("SELECT id, pin_hash FROM staff").all<{ id: string; pin_hash: string | null }>();
+	const stored = await rawDb().prepare("SELECT id, pin_hash FROM staff").all<{ id: string; pin_hash: string | null }>();
 	const current = new Map(stored.results.map((row) => [row.id, row.pin_hash]));
 	const hashes = await Promise.all(data.staff.map((person) => (person.pin === null ? null : hashFor(person.pin, current.get(person.id)))));
 	return new Map(data.staff.map((person, index) => [person.id, hashes[index] ?? null]));
@@ -190,7 +190,7 @@ export async function resetWorkData(): Promise<ResetResult> {
 	const data = seedData(started);
 	if (!(await baseIsSeeded(data))) return { ...(await resetAll()), scope: "work" };
 
-	const [base, people] = await Promise.all([revisions(), d1().prepare("SELECT id, property_id, seeded, status FROM staff").all<{ id: string; property_id: string; seeded: number; status: string }>()]);
+	const [base, people] = await Promise.all([revisions(), rawDb().prepare("SELECT id, property_id, seeded, status FROM staff").all<{ id: string; property_id: string; seeded: number; status: string }>()]);
 	const present = new Set(people.results.map((p) => p.id));
 	const { rows: allEvents, revisionOf } = placeEvents(data, base);
 	const { startsAt, endsAt } = defaultShiftBounds(DEMO_DATE);

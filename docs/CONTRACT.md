@@ -114,7 +114,7 @@ Every failure is `{ "error": { "code", "message", "values"? } }` (`ApiErrorBodyS
 | 409 assignment | `LIMIT_TIME`, `LIMIT_ROOMS`, `LIMIT_CHECKOUTS`, `LIMIT_FLOORS` (all `{workerName, current, max, adding}`), `NO_MATCHING_WORK {roomNumber, work}`, `WORK_IN_PROGRESS {roomNumber, assigneeName, work}`, `WORK_DONE {roomNumber, work}`, `ROOM_OUT_OF_ORDER {roomNumber}`, `WORKER_OFF_SHIFT {workerName, shiftState}`, `WORKER_NOT_ASSIGNABLE {workerName}`, `STALE_VERSION {roomNumber}` |
 | 409 undo | `UNDO_STARTED`, `UNDO_STALE`, `UNDO_NOT_UNDOABLE` (all `{roomNumber}`), or a `LIMIT_*` for the previous worker |
 | 409 work | `JOB_WRONG_STATE {state}`, `ALREADY_WORKING {roomNumber}` |
-| 501 / 500 / 503 | `NOT_IMPLEMENTED` (a stub), `INTERNAL`, `STORAGE_UNAVAILABLE` (the database refuses changes, e.g. D1's daily write limit). The last two carry a plain sentence for the app; the cause is logged, and sent as `values.detail` on the admin console only |
+| 501 / 500 / 503 | `NOT_IMPLEMENTED` (a stub), `INTERNAL`, `STORAGE_UNAVAILABLE` (the database refuses changes, e.g. the free plan's daily allowance of written rows). The last two carry a plain sentence for the app; the cause is logged, and sent as `values.detail` on the admin console only |
 
 `work` is `"clean"` or `"work_order"`; `shiftState` is `"ended"`, `"not_started"` or `"none"`. For limits, `current` is the worker's value before the tap and `max` the limit (for time: planned minutes and minutes left in the shift). `describeCantAssign(code, values)` produces "Can't assign: Priya is at 6 of 6 checkouts." and is used for `error.message` too.
 
@@ -146,7 +146,7 @@ All paths are under `/api`. Bodies are JSON. The table is `endpoints` in `packag
 | `POST /access-requests/resolve` | adminProperty | `{code}` → `{review: AccessRequestReview}` | marks the request `reviewing` for the admin's **selected** hotel and tells the requester. 404 `CODE_INVALID`, 409 `CODE_EXPIRED` (a replaced code), `REQUEST_CLOSED`. A user-only request from a phone not bound to the selected hotel: 409 `PHONE_NOT_BOUND_TO_HOTEL`. Resolving again (same or another admin, or after switching hotel) is allowed while `reviewing` and re-targets the review to the caller's selected hotel. |
 | `POST /access-requests/:id/decision` | adminProperty | `{phone, user}` each `"approved" \| "rejected" \| null` → `DecideAccessRequestResponse` | each part must be given exactly when it was requested (409 `DECISION_MISMATCH`); approving the user without the phone on a combined request: 409 `USER_REQUIRES_PHONE`; the requester must be connected: 409 `REQUESTER_OFFLINE`; not `reviewing`: 409 `REQUEST_CLOSED`. |
 
-Approval effects, in one D1 batch: phone approved → `installation_properties` row; user approved → a `staff` row without PIN, **a shift for the service date (5 AM – 1 PM)** so the person can be assigned work (this answers the open question in VERIFICATIONS.md), the next free `avatarColor`, and a `first_login` staff code whose plain text is handed to the requester as `state.setupCode`. Then `broadcastToProperty(propertyId, { type: "board.invalidate", reason: "staff" })`.
+Approval effects, in one batch: phone approved → `installation_properties` row; user approved → a `staff` row without PIN, **a shift for the service date (5 AM – 1 PM)** so the person can be assigned work (this answers the open question in VERIFICATIONS.md), the next free `avatarColor`, and a `first_login` staff code whose plain text is handed to the requester as `state.setupCode`. Then `broadcastToProperty(propertyId, { type: "board.invalidate", reason: "staff" })`.
 
 ### In-app admin panel (b. api-access)
 
@@ -186,7 +186,7 @@ Every write above goes through PropertyDO (`sendPropertyCommand`), bumps the job
 |---|---|---|---|
 | `GET /demo/info` | none | → `DemoInfoResponse` | admin sign-in and each hotel's staff with seeded PINs, for the demo menu |
 | `POST /demo/reset` | none | `{scope?: "all" \| "work" \| "staff" \| "access"}` (default `all`) → `ResetResult` | calls the seed functions of §9 |
-| `GET /health` | none | → `HealthResponse` | D1 and a Durable Object round trip |
+| `GET /health` | none | → `HealthResponse` | The database (read, and a test change) and a Durable Object round trip |
 
 ## 7. Live sockets
 
@@ -272,7 +272,7 @@ Seed requirements the other streams rely on:
 - Staff: Jordan Blake (supervisor), Maya Chen, Priya Patel, Rosa Alvarez (housekeepers), Sam Okafor (maintenance), plus more housekeepers. Each has a distinct `avatarColor`. Strips are assigned to the supervisor.
 - Every "Can't assign" reason can be shown: one worker near each limit, an off-shift worker, an out-of-order room with a clean, rooms with work in progress and done, a room with no clean, work orders in several states (each with `plannedMinutes`).
 - `rooms.checkout_date` equal to the service date ⇔ the clean's `category` is `checkout`; stayover cleans only for occupied rooms.
-- D1 allows 100 bound parameters per statement: use `chunkRows(rows, columnCount)` from `lib/db.ts` for multi-row inserts, and `db().batch([...])` for atomic groups. Delete in `TABLES_DELETE_ORDER`.
+- A statement takes at most 100 bound parameters: use `chunkRows(rows, columnCount)` from `lib/db.ts` for multi-row inserts, and `db().batch([...])` for atomic groups. Delete in `TABLES_DELETE_ORDER`.
 
 **Floor plan import.** `floorplans/` holds one SVG per floor and the import script; its output is `apps/api/src/seed/generated/floorplans.json`, validated by `FloorPlanImportSchema`: `{formatVersion: 1, properties: [{key, floors: [{number, name, source, width, height, decor: DecorPath[], spaces: [{kind, label, roomNumber, polygon, labelX, labelY}]}]}], warnings}`. Polygons are closed, straight-sided, in plan coordinates (origin top-left, y down), last point not repeated. `labelX` / `labelY` must lie inside the polygon (`interiorPoint`). Run scripts with `npx tsx` (they can import `@lance/shared`).
 

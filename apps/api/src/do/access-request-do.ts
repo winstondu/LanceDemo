@@ -20,11 +20,11 @@
  * ONE alarm serves both timers: the 10-minute code refresh and the reconnect grace timeout
  * (and, while connected, a check-up once per grace period in case a socket vanished silently).
  *
- * Codes are stored only as hashes in D1. The plain code lives in this object's memory; when it is
+ * Codes are stored only as hashes in the database. The plain code lives in this object's memory; when it is
  * gone (the object hibernated) and the requester reconnects, the code is simply replaced.
  *
  * Every operation runs through `exclusive`, because an object may interleave other events while
- * it awaits D1.
+ * it awaits the database.
  *
  * cancel(reason) and isConnected() are called from outside api-access (seed, admin console) and
  * keep their signatures.
@@ -193,7 +193,7 @@ export class AccessRequestDO extends LanceDurableObject {
 	/**
 	 * Apply the admin's decision. Approving anything needs the requester connected right now.
 	 * Phone approved → binding; person approved → account without PIN, shift, first-login code
-	 * (handed to the requester as `setupCode`). One D1 batch.
+	 * (handed to the requester as `setupCode`). One batch.
 	 */
 	async decide(input: DecisionInput): Promise<Result<DecisionOutcome>> {
 		return this.exclusive(() =>
@@ -381,7 +381,7 @@ export class AccessRequestDO extends LanceDurableObject {
 				try {
 					await this.cancelOpen(row, "The app was closed.");
 				} catch (error) {
-					// The database refused the change (D1 can refuse writes for a while). The request must
+					// The database refused the change (storage can refuse writes for a while). The request must
 					// not stay open for ever: the alarm cancels it as soon as the database takes it.
 					console.error("AccessRequestDO could not cancel a closed request; the alarm will", error);
 					await this.ctx.storage.put(KEY_DISCONNECTED_AT, Date.now() - REQUEST_RECONNECT_GRACE_MS);

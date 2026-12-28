@@ -15,6 +15,8 @@ export default defineConfig({
 	worker: {
 		name: "lance-demo",
 		compatibilityDate: "2026-12-17",
+		// node:async_hooks (AsyncLocalStorage), for one database session per request: src/lib/db.ts
+		compatibilityFlags: ["nodejs_als"],
 		entrypoint,
 		domains: ["lance.winstondu.com", "lance-admin.winstondu.com"],
 		assets: {
@@ -28,7 +30,6 @@ export default defineConfig({
 			logs: { enabled: true },
 		},
 		env: {
-			DB: bindings.d1({ id: "bb6dac91-d9a9-4027-bf6c-19e4f90cc006", name: "lance-demo" }),
 			ASSETS: bindings.assets(),
 			HASH_SECRET: bindings.secret(),
 			ADMIN_CONSOLE_PASSWORD: bindings.secret(),
@@ -40,6 +41,8 @@ export default defineConfig({
 		exports: {
 			PropertyDO: exports.durableObject({ storage: "sqlite" }),
 			AccessRequestDO: exports.durableObject({ storage: "sqlite" }),
+			// The relational database: one object named "main" (src/do/database-do.ts). Not D1.
+			DatabaseDO: exports.durableObject({ storage: "sqlite" }),
 		},
 	},
 });

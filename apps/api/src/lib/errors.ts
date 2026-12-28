@@ -65,7 +65,9 @@ export function errorText(error: unknown): string {
 
 /** Is this the database refusing to write (as opposed to a bug in a statement)? */
 export function isStorageRefusal(text: string): boolean {
-	return /D1_ERROR/i.test(text) && /exceeded|limit|quota|overloaded|read.?only|storage/i.test(text) && !/constraint|syntax|no such (table|column)/i.test(text);
+	if (/constraint|syntax|no such (table|column)/i.test(text)) return false;
+	if (/The database refused a change/.test(text)) return true; // StorageRefused, from the write check
+	return /D1_ERROR|SQLITE_FULL|Durable Object|database or disk is full|free tier|daily/i.test(text) && /exceeded|limit|quota|overloaded|read.?only|storage|full/i.test(text);
 }
 
 export const STORAGE_MESSAGE = "The server can't save changes right now. Try again later.";
@@ -74,7 +76,7 @@ export const INTERNAL_MESSAGE = "Something went wrong on the server. Try again."
 /** What the owner should read when the database refuses writes (admin console and health only). */
 export function explainStorage(text: string): string {
 	if (/daily row write limit|exceeded.*free tier|free tier.*limit/i.test(text)) {
-		return "The database is refusing changes: the Cloudflare account has used up today's D1 free plan write allowance (100,000 rows). Reading still works. Changes work again after midnight UTC, or at once on a paid Workers plan.";
+		return "The database is refusing changes: the Cloudflare account has used up today's free plan write allowance (100,000 rows). Changes work again after midnight UTC, or at once on a paid Workers plan.";
 	}
 	return `The database is refusing changes. ${text}`;
 }

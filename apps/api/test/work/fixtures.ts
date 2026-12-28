@@ -14,7 +14,7 @@ import { eq } from "drizzle-orm";
 import { floors, installations, jobs, properties, rooms, shifts, staff, TABLES_DELETE_ORDER } from "../../src/db/schema";
 import { createSession } from "../../src/lib/auth";
 import { keyedHash, randomId, randomToken } from "../../src/lib/crypto";
-import { db } from "../../src/lib/db";
+import { db, rawDb } from "../../src/lib/db";
 import { call, openSocket, record, type CallResult } from "../helpers";
 
 export const P1 = "p1";
@@ -24,7 +24,7 @@ export const roomId = (number: string) => `room_${number}`;
 export const floorId = (number: string | number) => `floor_${String(number)[0]}`;
 
 export async function wipe(): Promise<void> {
-	await env.DB.batch(TABLES_DELETE_ORDER.map((table) => env.DB.prepare(`DELETE FROM ${table}`)));
+	await rawDb().batch(TABLES_DELETE_ORDER.map((table) => rawDb().prepare(`DELETE FROM ${table}`)));
 }
 
 export async function seedHotel(): Promise<void> {

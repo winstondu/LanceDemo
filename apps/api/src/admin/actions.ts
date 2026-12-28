@@ -1,7 +1,7 @@
 /**
  * The changes the console makes itself: per-person, per-phone and per-session actions, and
  * "clear users". The four big resets are the seed's (seed/index.ts). Like the seed, each action
- * first writes D1 and then tells the phones it affects; a phone that cannot be told does not
+ * first writes the database and then tells the phones it affects; a phone that cannot be told does not
  * undo the action, because it finds out with its next request anyway.
  */
 import { and, eq, inArray, isNull, sql } from "drizzle-orm";

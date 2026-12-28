@@ -13,7 +13,7 @@ let viewRequest = 0;
 
 const POLL_MS = 10_000;
 
-/** tab → the D1 table whose row count it shows */
+/** tab → the table whose row count it shows */
 const TABS = [
 	["staff", "Staff", "staff"],
 	["installations", "Phones", "installations"],
@@ -135,8 +135,8 @@ function renderStatus() {
 		"dl",
 		{ class: "facts" },
 		h("div", {}, h("dt", {}, "Backend"), h("dd", { class: status.ok ? "good" : "bad-text", "data-testid": "backend-state" }, status.ok ? "Working" : status.writes.ok ? "Something is wrong" : "Not usable: changes cannot be saved")),
-		part("D1 database, reading", status.d1),
-		h("div", {}, h("dt", {}, "D1 database, saving changes"), h("dd", { class: status.writes.ok ? undefined : "bad-text", "data-testid": "writes-state" }, status.writes.ok ? `Working, ${status.writes.ms} ms` : `Refused. ${status.writes.error}`)),
+		part("Database, reading", status.database),
+		h("div", {}, h("dt", {}, "Database, saving changes"), h("dd", { class: status.writes.ok ? undefined : "bad-text", "data-testid": "writes-state" }, status.writes.ok ? `Working, ${status.writes.ms} ms` : `Refused. ${status.writes.error}`)),
 		part("Durable Objects", status.durableObject),
 		fact("Phones connected", String(livePhones)),
 		fact("Open access requests", status.requests ? `${status.requests.open} (${status.requests.connected} connected)` : "Unknown", !status.requests),

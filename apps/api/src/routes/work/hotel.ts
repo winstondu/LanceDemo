@@ -1,5 +1,5 @@
 /**
- * OWNER: api-work. One consistent picture of a hotel's work data, read in a single D1 round trip,
+ * OWNER: api-work. One consistent picture of a hotel's work data, read in a single database round trip,
  * and the builders that turn it into the board shapes. The board endpoint and every PropertyDO
  * command read through here, so a rule checked by a command sees exactly what the board shows.
  */

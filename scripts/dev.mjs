@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
- * Run the whole stack locally on ONE origin: the Worker (API, Durable Objects, local D1) serving
- * the exported Expo app, with a freshly migrated local database.
+ * Run the whole stack locally on ONE origin: the Worker (API and Durable Objects, one of which is the database) serving
+ * the exported Expo app, with a new, empty local database.
  *
  *   npm run dev                      http://localhost:8787  (admin console: http://lance-admin.localhost:8787)
  *   npm run dev -- --keep            keep the local database from the last run
@@ -12,14 +12,14 @@
  *
  * Environment (give each parallel stack its own values):
  *   LANCE_PORT       port of the Worker            (default 8787)
- *   LANCE_STATE_DIR  local D1 / Durable Object data (default apps/api/.cloudflare/state-dev)
+ *   LANCE_STATE_DIR  local Durable Object data (the database is one of them) (default apps/api/.cloudflare/state-dev)
  *   LANCE_WEB_DIST   web export directory          (default apps/mobile/dist)
  *   LANCE_EXPO_PORT  port of Expo's dev server with --hot (default LANCE_PORT + 1)
  */
 import { spawn } from "node:child_process";
 import { copyFileSync, mkdirSync, rmSync } from "node:fs";
 import path from "node:path";
-import { apiDir, bin, cloudflareEnv, D1_DATABASE_ID, existsSync, flag, mobileDir, run } from "./lib.mjs";
+import { apiDir, bin, cloudflareEnv, existsSync, flag, mobileDir, run } from "./lib.mjs";
 
 const port = Number(process.env.LANCE_PORT ?? 8787);
 const stateDir = path.resolve(process.env.LANCE_STATE_DIR ?? path.join(apiDir, ".cloudflare/state-dev"));
@@ -31,11 +31,10 @@ const expoPort = Number(process.env.LANCE_EXPO_PORT ?? port + 1);
 const devVars = path.join(apiDir, ".dev.vars");
 if (!existsSync(devVars)) copyFileSync(path.join(apiDir, ".dev.vars.example"), devVars);
 
-// A fresh database, migrated.
+// A fresh database: the database object creates its tables when it first starts.
 if (!flag("keep")) rmSync(stateDir, { recursive: true, force: true });
 mkdirSync(stateDir, { recursive: true });
 const env = { ...cloudflareEnv(), LANCE_STATE_DIR: stateDir, LANCE_WEB_DIST: webDist, CI: "1" };
-await run(bin("cf"), ["d1", "migrations", "apply", D1_DATABASE_ID, "--local", "--persist-to", stateDir], { cwd: apiDir, env });
 
 // The app shell.
 const children = [];

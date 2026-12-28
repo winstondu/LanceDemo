@@ -11,8 +11,10 @@
 import { ADMIN_HOST } from "@lance/shared";
 import { adminApp } from "./admin/index";
 import { app } from "./app";
+import { withDatabaseSession } from "./lib/db";
 
 export { AccessRequestDO } from "./do/access-request-do";
+export { DatabaseDO } from "./do/database-do";
 export { PropertyDO } from "./do/property-do";
 
 export function isAdminHost(request: Request): boolean {
@@ -24,6 +26,7 @@ export function isAdminHost(request: Request): boolean {
 
 export default {
 	fetch(request, env, ctx) {
-		return isAdminHost(request) ? adminApp.fetch(request, env, ctx) : app.fetch(request, env, ctx);
+		// one database session per request (lib/db.ts)
+		return withDatabaseSession(() => (isAdminHost(request) ? adminApp.fetch(request, env, ctx) : app.fetch(request, env, ctx)));
 	},
 } satisfies ExportedHandler<Env>;

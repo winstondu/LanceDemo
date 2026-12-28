@@ -2,9 +2,9 @@
  * OWNER: api-work. The changes to work data. PropertyDO runs `runCommand` for one command at a
  * time (its queue), so each command here:
  *
- *   1. reads the hotel fresh (one D1 round trip),
+ *   1. reads the hotel fresh (one database round trip),
  *   2. checks the rules with the shared pure functions (evaluateAssignment / evaluateUndo),
- *   3. writes ONE atomic D1 batch: the event, the job (guarded by `version = <as read>`), the
+ *   3. writes one atomic batch: the event, the job (guarded by `version = <as read>`), the
  *      hotel's revision + 1, and whatever else the change touches,
  *   4. returns the response and the "board.delta" for PropertyDO to broadcast.
  *
@@ -30,7 +30,7 @@ import { events } from "../../db/schema";
 import type { EventRow } from "../../db/schema";
 import type { PropertyCommand } from "../../do/property-protocol";
 import { randomId } from "../../lib/crypto";
-import { d1, db } from "../../lib/db";
+import { rawDb, db } from "../../lib/db";
 import { ApiError, fail, ok, refused, type Result } from "../../lib/errors";
 import {
 	activeStaff,
@@ -106,7 +106,7 @@ function jobAfter(change: Change): Job {
  * version is no longer the one that was read.
  */
 export async function commitChange(propertyId: string, change: Change): Promise<Committed | null> {
-	const database = d1();
+	const database = rawDb();
 	const eventId = change.eventId;
 	const createdAt = Date.now();
 	const before = snapshot(change.job);
