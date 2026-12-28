@@ -44,8 +44,37 @@ function connection() {
 	return (store.session ??= database().open());
 }
 
+/**
+ * Calls of one request go to the object one after another, never side by side. Concurrent calls on
+ * one session (a `Promise.all` of queries) failed about 1 time in 25 in production with "Network
+ * connection lost"; the object runs statements one at a time anyway, so nothing is lost by queueing.
+ */
+const tails = new WeakMap<object, Promise<unknown>>();
+function inTurn<T>(run: () => Promise<T>): Promise<T> {
+	const store = scope.getStore();
+	if (!store) return run();
+	const result = (tails.get(store) ?? Promise.resolve()).then(run, run);
+	tails.set(store, result.catch(() => undefined));
+	return result;
+}
+
+const CONNECTION_LOST = /network connection lost|internal error in durable object|durable object reset/i;
+const READ_ONLY = /^\s*select\b/i;
+
 async function send(statements: SqlStatement[], atomic: boolean): Promise<SqlOutcome[]> {
-	return (await connection().query(statements, atomic)) as SqlOutcome[];
+	return inTurn(async () => {
+		try {
+			return (await connection().query(statements, atomic)) as SqlOutcome[];
+		} catch (error) {
+			// A lost connection says nothing about whether the statements ran, so only reads are sent
+			// again, once, on a new session. Writes are left to the caller's own retry rules (requestId).
+			const text = error instanceof Error ? error.message : String(error);
+			if (!CONNECTION_LOST.test(text) || !statements.every((s) => READ_ONLY.test(s.sql))) throw error;
+			const store = scope.getStore();
+			if (store) store.session = undefined;
+			return (await connection().query(statements, atomic)) as SqlOutcome[];
+		}
+	});
 }
 
 function toResult<T>(outcome: SqlOutcome): D1Result<T> {
