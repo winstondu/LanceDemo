@@ -134,8 +134,9 @@ function renderStatus() {
 	const facts = h(
 		"dl",
 		{ class: "facts" },
-		h("div", {}, h("dt", {}, "Backend"), h("dd", { class: status.ok ? "good" : "bad-text", "data-testid": "backend-state" }, status.ok ? "Working" : "Something is wrong")),
-		part("D1 database", status.d1),
+		h("div", {}, h("dt", {}, "Backend"), h("dd", { class: status.ok ? "good" : "bad-text", "data-testid": "backend-state" }, status.ok ? "Working" : status.writes.ok ? "Something is wrong" : "Not usable: changes cannot be saved")),
+		part("D1 database, reading", status.d1),
+		h("div", {}, h("dt", {}, "D1 database, saving changes"), h("dd", { class: status.writes.ok ? undefined : "bad-text", "data-testid": "writes-state" }, status.writes.ok ? `Working, ${status.writes.ms} ms` : `Refused. ${status.writes.error}`)),
 		part("Durable Objects", status.durableObject),
 		fact("Phones connected", String(livePhones)),
 		fact("Open access requests", status.requests ? `${status.requests.open} (${status.requests.connected} connected)` : "Unknown", !status.requests),
@@ -297,7 +298,9 @@ async function act(action) {
 			.filter(([, n]) => n > 0)
 			.map(([name, n]) => `${name.replaceAll("_", " ")} ${n}`)
 			.join(", ");
-		showResult(result.message, `${rows ? `Rows changed: ${rows}. ` : ""}Took ${(result.durationMs / 1000).toFixed(1)} s, finished at ${formatTime(Date.now())}.`);
+		// a reset reports the state it left and what it had to write to get there (only what differed)
+		const written = typeof result.rowsWritten === "number" ? `Database rows written: ${result.rowsWritten}. ` : "";
+		showResult(result.message, `${rows ? `${written ? "Now in place" : "Rows changed"}: ${rows}. ` : ""}${written}Took ${(result.durationMs / 1000).toFixed(1)} s, finished at ${formatTime(Date.now())}.`);
 	} catch (error) {
 		if (error instanceof WrongPassword) return lock(error.message);
 		showResult(`${action.title} did not work`, error.message, true);

@@ -85,6 +85,41 @@ async function signUpForm(page, name, role) {
 }
 
 const groups = {
+	/**
+	 * The database can refuse changes while reads still work (D1's daily write limit did, on the
+	 * deployed demo). The server then answers 503 STORAGE_UNAVAILABLE with a plain sentence
+	 * (apps/api/test/foundation.test.ts); here: the app shows a plain sentence whatever arrives,
+	 * never the database's own words, and the same tap works once changes are accepted again.
+	 */
+	async refused(ctx) {
+		const page = await phone();
+		await tap(page, "bind-new-property");
+		await tap(page, "bind-admin");
+		await adminLogin(page);
+		await seen(page, "admin-choose-hotel");
+		const raw = "D1_ERROR: Your account has exceeded D1's free tier daily row write limit. Upgrade to a paid plan or wait until tomorrow (midnight UTC) to continue. See https://developers.cloudflare.com/d1/platform/limits/ for more details.";
+		const answers = [
+			{ status: 503, error: { code: "STORAGE_UNAVAILABLE", message: "The server can't save changes right now. Try again later." }, shows: "The server can't save changes right now. Try again later." },
+			// what the server used to send; a future unexpected failure must not be shown as it is either
+			{ status: 500, error: { code: "INTERNAL", message: raw }, shows: "Something went wrong on the server. Try again." },
+		];
+		for (const answer of answers) {
+			const bind = (route) => route.fulfill({ status: answer.status, contentType: "application/json", body: JSON.stringify({ error: answer.error }) });
+			await page.route("**/api/admin/properties/*/bind", bind);
+			await tap(page, `choose-hotel-${ctx.hotel.id}`);
+			ok(await bodyHas(page, answer.shows), `a refused bind (${answer.error.code}) is explained in plain words`);
+			const shown = await page.locator("body").innerText();
+			ok(!/D1_ERROR|free tier|cloudflare|paid plan/i.test(shown), `and nothing of the database's own message is shown (${answer.error.code})`, shown.slice(0, 300));
+			if (answer === answers[0]) await shot(page, "access-00-bind-refused");
+			await page.unroute("**/api/admin/properties/*/bind", bind);
+		}
+		ok((await phoneState(page)).installation !== null && !(await page.locator(`${id("admin-panel")}:visible`).count()), "the phone stays on the hotel list, not bound");
+		await tap(page, `choose-hotel-${ctx.hotel.id}`);
+		await seen(page, "admin-panel");
+		ok(true, "the same tap binds the phone once changes are accepted again");
+		await page.close();
+	},
+
 	async binding(ctx) {
 		const page = await phone();
 		await seen(page, "no-properties");

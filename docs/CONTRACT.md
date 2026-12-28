@@ -114,7 +114,7 @@ Every failure is `{ "error": { "code", "message", "values"? } }` (`ApiErrorBodyS
 | 409 assignment | `LIMIT_TIME`, `LIMIT_ROOMS`, `LIMIT_CHECKOUTS`, `LIMIT_FLOORS` (all `{workerName, current, max, adding}`), `NO_MATCHING_WORK {roomNumber, work}`, `WORK_IN_PROGRESS {roomNumber, assigneeName, work}`, `WORK_DONE {roomNumber, work}`, `ROOM_OUT_OF_ORDER {roomNumber}`, `WORKER_OFF_SHIFT {workerName, shiftState}`, `WORKER_NOT_ASSIGNABLE {workerName}`, `STALE_VERSION {roomNumber}` |
 | 409 undo | `UNDO_STARTED`, `UNDO_STALE`, `UNDO_NOT_UNDOABLE` (all `{roomNumber}`), or a `LIMIT_*` for the previous worker |
 | 409 work | `JOB_WRONG_STATE {state}`, `ALREADY_WORKING {roomNumber}` |
-| 501 / 500 | `NOT_IMPLEMENTED` (a stub), `INTERNAL` |
+| 501 / 500 / 503 | `NOT_IMPLEMENTED` (a stub), `INTERNAL`, `STORAGE_UNAVAILABLE` (the database refuses changes, e.g. D1's daily write limit). The last two carry a plain sentence for the app; the cause is logged, and sent as `values.detail` on the admin console only |
 
 `work` is `"clean"` or `"work_order"`; `shiftState` is `"ended"`, `"not_started"` or `"none"`. For limits, `current` is the worker's value before the tap and `max` the limit (for time: planned minutes and minutes left in the shift). `describeCantAssign(code, values)` produces "Can't assign: Priya is at 6 of 6 checkouts." and is used for `error.message` too.
 
@@ -264,7 +264,7 @@ Signatures are frozen in `apps/api/src/seed/types.ts` (`SeedApi`); import the fu
 | `seedIfEmpty()` | | runs `resetAll()` when there are no properties. The API calls it on the first request of an isolate when `AUTO_SEED` is `"1"` (production and `npm run dev`; tests set `"0"` and call `resetAll()` themselves when they want the mock hotel). |
 | `demoSignIns()` | | the admin and each hotel's staff with seeded PINs (for `/demo/info` and the admin console) |
 
-Every reset works on a database in any state, returns `ResetResult` (`{scope, counts, durationMs}`), calls `cancelAccessRequest` for open requests it removes (before deleting them, so requesters are told), and after the data is in place `endPropertySessions` for sessions it removed, and `broadcastToAllProperties({ type: "demo.reset", scope })`.
+Every reset works on a database in any state, returns `ResetResult` (`{scope, counts, rowsWritten, durationMs}`), writes only the rows that differ from the seed (DEV.md "Deploying" says why), calls `cancelAccessRequest` for open requests it removes (before deleting them, so requesters are told), and after the data is in place `endPropertySessions` for sessions it removed, and `broadcastToAllProperties({ type: "demo.reset", scope })`.
 
 Seed requirements the other streams rely on:
 

@@ -56,6 +56,8 @@ async function api(method, route, { installation, token, body } = {}) {
 	};
 	await open();
 	assert.equal(await id("backend-state").textContent(), "Working");
+	// reading is not enough: the database must also take changes (D1 can refuse them when the daily allowance is used up)
+	assert.match(await id("writes-state").textContent(), /^Working/);
 	assert.equal(await id("admin-username").textContent(), "winston@lance.live");
 	assert.equal(await id("admin-password").textContent(), "lance");
 	step("the right password opens the console: backend working, app admin sign-in shown");
@@ -109,6 +111,8 @@ async function api(method, route, { installation, token, body } = {}) {
 			assert.doesNotMatch(text, /did not work/, title);
 			step(`${title}: ${text.replace("Close", "")}`);
 			await page.locator("#result button").click();
+			const written = /Database rows written: (\d+)/.exec(text);
+			return written ? Number(written[1]) : null;
 		};
 		const count = async (tab) => Number(await page.locator(`[data-tab="${tab}"] span`).textContent());
 
@@ -159,6 +163,12 @@ async function api(method, route, { installation, token, body } = {}) {
 		await run(id("reset-access"), "Clear phones and access");
 		for (const tab of ["installations", "bindings", "sessions", "requests", "codes"]) await expectCount(tab, 0);
 		await run(id("reset-all"), "Reset the whole demo again");
+		// A reset writes only what differs from the starting state, so one more costs next to nothing.
+		// (Rewriting both hotels cost about 1,500 rows a time and used up D1's daily allowance.)
+		const idle = await run(id("reset-all"), "Reset the whole demo a third time, with nothing to change");
+		assert.ok(idle !== null && idle < 40, `a reset of an unchanged demo wrote ${idle} rows`);
+		const idleWork = await run(id("reset-work"), "Reset work with nothing to change");
+		assert.ok(idleWork !== null && idleWork < 40, `a work reset of an unchanged demo wrote ${idleWork} rows`);
 	}
 
 	await page.setViewportSize({ width: 390, height: 844 });

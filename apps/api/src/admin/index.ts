@@ -25,7 +25,8 @@ import { isViewName, loadFloorDrawings, loadView, VIEW_NAMES } from "./views";
 
 export const adminApp = new Hono<AppEnv>();
 
-adminApp.onError((error, c) => errorResponse(c, error));
+// The console is the owner's tool and behind a password: it is told what actually went wrong.
+adminApp.onError((error, c) => errorResponse(c, error, { detail: true }));
 adminApp.notFound((c) => c.json({ error: { code: "NOT_FOUND", message: "No such page on the admin console." } }, 404));
 
 adminApp.use(async (c, next) => {
@@ -106,7 +107,7 @@ adminApp.post("/api/reset/:scope", async (c) => {
 	const run = Object.hasOwn(RESETS, scope) ? RESETS[scope] : undefined;
 	if (!run) fail("NOT_FOUND", undefined, "No such reset.");
 	const result = await run();
-	return c.json({ message: RESET_TITLES[scope]!, counts: result.counts, durationMs: result.durationMs } satisfies ActionResult);
+	return c.json({ message: RESET_TITLES[scope]!, counts: result.counts, rowsWritten: result.rowsWritten, durationMs: result.durationMs } satisfies ActionResult);
 });
 
 /** "Clear users": remove everyone who was added during the demo; seeded people keep their state. */

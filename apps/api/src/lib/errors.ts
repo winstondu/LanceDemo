@@ -52,7 +52,44 @@ export async function toResult<T>(fn: () => Promise<T> | T): Promise<Result<T>> 
 	}
 }
 
-export function errorResponse(c: Context, error: unknown): Response {
+/** Every message along an error's cause chain (Drizzle wraps the database's error). */
+export function errorText(error: unknown): string {
+	const parts: string[] = [];
+	for (let current: unknown = error, depth = 0; current !== undefined && current !== null && depth < 5; depth++) {
+		const text = current instanceof Error ? current.message : String(current);
+		if (text && !parts.includes(text)) parts.push(text);
+		current = current instanceof Error ? current.cause : undefined;
+	}
+	return parts.join(": ");
+}
+
+/** Is this the database refusing to write (as opposed to a bug in a statement)? */
+export function isStorageRefusal(text: string): boolean {
+	return /D1_ERROR/i.test(text) && /exceeded|limit|quota|overloaded|read.?only|storage/i.test(text) && !/constraint|syntax|no such (table|column)/i.test(text);
+}
+
+export const STORAGE_MESSAGE = "The server can't save changes right now. Try again later.";
+export const INTERNAL_MESSAGE = "Something went wrong on the server. Try again.";
+
+/** What the owner should read when the database refuses writes (admin console and health only). */
+export function explainStorage(text: string): string {
+	if (/daily row write limit|exceeded.*free tier|free tier.*limit/i.test(text)) {
+		return "The database is refusing changes: the Cloudflare account has used up today's D1 free plan write allowance (100,000 rows). Reading still works. Changes work again after midnight UTC, or at once on a paid Workers plan.";
+	}
+	return `The database is refusing changes. ${text}`;
+}
+
+/** An unexpected failure inside a Durable Object, as a refusal with a plain sentence (the text is logged by the caller). */
+export function refusedUnexpected(error: unknown): Result<never> {
+	return isStorageRefusal(errorText(error)) ? refused("STORAGE_UNAVAILABLE", undefined, STORAGE_MESSAGE) : refused("INTERNAL", undefined, INTERNAL_MESSAGE);
+}
+
+/**
+ * Turn anything thrown into the JSON error body. An unexpected error never shows its own text to
+ * app users: it can hold SQL, the account's plan or internal names. They get a plain sentence;
+ * the text goes to the log, and to the password-protected admin console when `detail` is set.
+ */
+export function errorResponse(c: Context, error: unknown, options: { detail?: boolean } = {}): Response {
 	if (error instanceof ApiError) {
 		return c.json(error.toBody(), error.status as ContentfulStatusCode);
 	}
@@ -62,7 +99,10 @@ export function errorResponse(c: Context, error: unknown): Response {
 		return c.json(body, 400);
 	}
 	console.error("Unhandled error", error);
-	const message = error instanceof Error ? error.message : String(error);
-	const body: ApiErrorBody = { error: { code: "INTERNAL", message } };
-	return c.json(body, 500);
+	const text = errorText(error);
+	const storage = isStorageRefusal(text);
+	const code = storage ? "STORAGE_UNAVAILABLE" : "INTERNAL";
+	const message = options.detail ? (storage ? explainStorage(text) : text || INTERNAL_MESSAGE) : storage ? STORAGE_MESSAGE : INTERNAL_MESSAGE;
+	const body: ApiErrorBody = { error: { code, message, ...(options.detail ? { values: { detail: text } } : {}) } };
+	return c.json(body, ERROR_CODES[code].status as ContentfulStatusCode);
 }

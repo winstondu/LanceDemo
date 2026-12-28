@@ -1,11 +1,13 @@
 import { env } from "cloudflare:workers";
-import { endpoints, LIVE_CLOSE, type PropertyLiveMessage } from "@lance/shared";
+import { ApiErrorBodySchema, endpoints, LIVE_CLOSE, type PropertyLiveMessage } from "@lance/shared";
+import { Hono } from "hono";
 import { describe, expect, it } from "vitest";
 import { canonicalAssetRequest } from "../src/app";
 import { installations, properties, staff, TABLES_DELETE_ORDER } from "../src/db/schema";
 import { createSession, resolveInstallation, resolveSession } from "../src/lib/auth";
 import { codeHash, formatCode, hashSecret, keyedHash, normalizeCode, randomCode, randomId, randomToken, verifySecret, CODE_ALPHABET } from "../src/lib/crypto";
 import { db } from "../src/lib/db";
+import { errorResponse, isStorageRefusal } from "../src/lib/errors";
 import { broadcastToProperty, endPropertySessions } from "../src/lib/live";
 import { ADMIN_ORIGIN, call, openSocket, record } from "./helpers";
 
@@ -13,7 +15,7 @@ describe("health and routing", () => {
 	it("reports D1 and a Durable Object round trip", async () => {
 		const res = await call("GET", "/api/health");
 		expect(res.status).toBe(200);
-		expect(res.json).toMatchObject({ ok: true, d1: { ok: true, tables: TABLES_DELETE_ORDER.length }, durableObject: { ok: true }, seeded: false });
+		expect(res.json).toMatchObject({ ok: true, d1: { ok: true, tables: TABLES_DELETE_ORDER.length }, writes: { ok: true }, durableObject: { ok: true }, seeded: false });
 		expect(endpoints.health.response.safeParse(res.json).success).toBe(true);
 	});
 	it("routes the admin hostname to the admin console and everything else to the app", async () => {
@@ -36,6 +38,51 @@ describe("health and routing", () => {
 			expect(res.status, `${name} ${endpoint.method} ${path}`).not.toBe(404);
 			if (endpoint.auth !== "none") expect(res.json?.error?.code, name).toBe("INSTALLATION_REQUIRED");
 		}
+	});
+});
+
+describe("unexpected failures", () => {
+	const QUOTA = "D1_ERROR: Your account has exceeded D1's free tier daily row write limit. Upgrade to a paid plan or wait until tomorrow (midnight UTC) to continue. See https://developers.cloudflare.com/d1/platform/limits/ for more details.";
+	const failing = (error: Error, detail: boolean) => {
+		const app = new Hono();
+		app.get("/", () => {
+			throw error;
+		});
+		app.onError((thrown, c) => errorResponse(c, thrown, { detail }));
+		return app.request("/");
+	};
+
+	it("never shows the database's own words to app users", async () => {
+		// Drizzle wraps the database's error: the reason is in the cause
+		const wrapped = new Error('Failed query: update "access_requests" set "status" = ?\nparams: cancelled', { cause: new Error(QUOTA) });
+		for (const error of [new Error(QUOTA), wrapped]) {
+			const res = await failing(error, false);
+			expect(res.status).toBe(503);
+			const body = (await res.json()) as { error: { code: string; message: string; values?: unknown } };
+			expect(body).toEqual({ error: { code: "STORAGE_UNAVAILABLE", message: "The server can't save changes right now. Try again later." } });
+			expect(ApiErrorBodySchema.safeParse(body).success).toBe(true);
+		}
+		const bug = await failing(new Error("D1_ERROR: NOT NULL constraint failed: events.job_id: SQLITE_CONSTRAINT"), false);
+		expect(bug.status).toBe(500);
+		expect(await bug.json()).toEqual({ error: { code: "INTERNAL", message: "Something went wrong on the server. Try again." } });
+	});
+
+	it("tells the admin console what actually happened", async () => {
+		const res = await failing(new Error(QUOTA), true);
+		expect(res.status).toBe(503);
+		const body = (await res.json()) as { error: { code: string; message: string; values: { detail: string } } };
+		expect(body.error.code).toBe("STORAGE_UNAVAILABLE");
+		expect(body.error.message).toContain("write allowance");
+		expect(body.error.message).toContain("midnight UTC");
+		expect(body.error.values.detail).toBe(QUOTA);
+		const bug = await failing(new Error("boom"), true);
+		expect(await bug.json()).toMatchObject({ error: { code: "INTERNAL", message: "boom" } });
+	});
+
+	it("a refused write is recognised, a broken statement is not", () => {
+		expect(isStorageRefusal(QUOTA)).toBe(true);
+		expect(isStorageRefusal("D1_ERROR: UNIQUE constraint failed: staff.id")).toBe(false);
+		expect(isStorageRefusal("TypeError: x is not a function")).toBe(false);
 	});
 });
 

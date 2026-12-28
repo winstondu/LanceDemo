@@ -16,6 +16,7 @@ const { BASE_URL, launch, openPhone, browserStorage, assertNoBrowserStorage, sho
 	try {
 		const health = await (await fetch(`${BASE_URL}/api/health`)).json();
 		if (!health.ok) throw new Error(`health not ok: ${JSON.stringify(health)}`);
+		if (!health.writes?.ok) throw new Error(`the database is not taking changes: ${JSON.stringify(health)}`);
 		results.health = health;
 
 		const desktop = await openPhone(browser, { framed: true });

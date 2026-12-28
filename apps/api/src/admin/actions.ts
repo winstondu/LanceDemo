@@ -18,6 +18,8 @@ export interface ActionResult {
 	message: string;
 	/** Rows changed, by a readable name. */
 	counts: Record<string, number>;
+	/** Resets only: rows the database had to write. A reset writes only what differed from the starting state. */
+	rowsWritten?: number;
 	durationMs: number;
 }
 

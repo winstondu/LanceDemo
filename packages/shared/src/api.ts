@@ -270,8 +270,10 @@ export type ResetScope = z.infer<typeof ResetScopeSchema>;
 export const DemoResetBody = z.object({ scope: ResetScopeSchema.default("all") });
 export const ResetResultSchema = z.object({
   scope: ResetScopeSchema,
-  /** Rows written per table, for the admin console. */
+  /** Rows per table in the state the reset left (negative: rows removed), for the admin console. */
   counts: z.record(z.string(), z.number().int()),
+  /** Rows the database counted as written. A reset only writes what differed, so this is small on an unused demo. */
+  rowsWritten: z.number().int().optional(),
   durationMs: z.number(),
 });
 export type ResetResult = z.infer<typeof ResetResultSchema>;
@@ -304,6 +306,8 @@ export const HealthResponse = z.object({
   time: TimestampSchema,
   version: z.string(),
   d1: z.object({ ok: z.boolean(), ms: z.number(), tables: z.number().int().optional(), error: z.string().optional() }),
+  /** Can the database be written to? (It can answer reads and still refuse writes: D1's daily write limit.) Checked at most once a minute. */
+  writes: z.object({ ok: z.boolean(), ms: z.number(), error: z.string().optional() }).optional(),
   durableObject: z.object({ ok: z.boolean(), ms: z.number(), error: z.string().optional() }),
   seeded: z.boolean(),
 });

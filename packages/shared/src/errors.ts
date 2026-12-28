@@ -62,7 +62,11 @@ export const ERROR_CODES = {
   ALREADY_WORKING: { status: 409, about: "The worker already has a job in progress. values: { roomNumber }" },
   // 5xx
   NOT_IMPLEMENTED: { status: 501, about: "The route exists in the contract but its stream has not filled it in yet." },
-  INTERNAL: { status: 500, about: "Unexpected failure." },
+  INTERNAL: { status: 500, about: "Unexpected failure. The message is a plain sentence; the cause is in the Worker's log (and in values.detail on the admin console only)." },
+  STORAGE_UNAVAILABLE: {
+    status: 503,
+    about: "The database is not accepting changes right now (for example the D1 free plan's daily write limit is used up). Reads still work. values.detail on the admin console only.",
+  },
 } as const satisfies Record<string, { status: number; about: string }>;
 
 export type ErrorCode = keyof typeof ERROR_CODES;

@@ -4,8 +4,8 @@ import { Hono } from "hono";
 import { env } from "cloudflare:workers";
 import type { AppEnv } from "../lib/auth";
 import { PBKDF2, pbkdf2, randomBytes, safeEqualStrings, toHex } from "../lib/crypto";
-import { d1 } from "../lib/db";
-import { fail } from "../lib/errors";
+import { assertWritable, d1 } from "../lib/db";
+import { STORAGE_MESSAGE, errorText, fail, isStorageRefusal } from "../lib/errors";
 import { propertyStub } from "../lib/live";
 import { route } from "../lib/route";
 
@@ -19,12 +19,15 @@ route(healthRoutes, endpoints.health, async () => {
 		const seeded = await d1().prepare("SELECT count(*) AS n FROM properties").first<{ n: number }>().catch(() => ({ n: 0 }));
 		return { tables: tables?.n ?? 0, seeded: (seeded?.n ?? 0) > 0 };
 	});
-	const doCheck = await timed(() => propertyStub("__health").ping());
+	const [writeCheck, doCheck] = await Promise.all([timed(assertWritable), timed(() => propertyStub("__health").ping())]);
+	// public endpoint: say that changes are refused, not the database's own words
+	const writes = { ok: writeCheck.ok, ms: writeCheck.ms, error: writeCheck.ok ? undefined : isStorageRefusal(writeCheck.error ?? "") ? STORAGE_MESSAGE : "The database did not accept a test change." };
 	return {
-		ok: d1Check.ok && doCheck.ok,
+		ok: d1Check.ok && writeCheck.ok && doCheck.ok,
 		time: Date.now(),
 		version: VERSION,
 		d1: { ok: d1Check.ok, ms: d1Check.ms, tables: d1Check.value?.tables, error: d1Check.error },
+		writes,
 		durableObject: { ok: doCheck.ok, ms: doCheck.ms, error: doCheck.error },
 		seeded: d1Check.value?.seeded ?? false,
 	};
@@ -59,6 +62,6 @@ async function timed<T>(fn: () => Promise<T>): Promise<{ ok: boolean; ms: number
 		const value = await fn();
 		return { ok: true, ms: Date.now() - started, value };
 	} catch (error) {
-		return { ok: false, ms: Date.now() - started, error: error instanceof Error ? error.message : String(error) };
+		return { ok: false, ms: Date.now() - started, error: errorText(error) };
 	}
 }

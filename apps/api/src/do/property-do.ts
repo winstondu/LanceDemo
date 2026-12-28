@@ -27,7 +27,7 @@ import { properties } from "../db/schema";
 import { resolveLiveAuth } from "../lib/auth";
 import { db } from "../lib/db";
 import { LanceDurableObject } from "../lib/do-base";
-import { refused, type Result } from "../lib/errors";
+import { refusedUnexpected, type Result } from "../lib/errors";
 import { runCommand } from "../routes/work/commands";
 import type { EndSessionsFilter, PropertyCommand } from "./property-protocol";
 
@@ -73,7 +73,7 @@ export class PropertyDO extends LanceDurableObject {
 			return outcome.result;
 		} catch (error) {
 			console.error("PropertyDO command failed", command.type, error);
-			return refused("INTERNAL", undefined, error instanceof Error ? error.message : String(error));
+			return refusedUnexpected(error);
 		}
 	}
 

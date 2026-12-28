@@ -73,6 +73,10 @@ export function describeError(error: unknown): string {
     case "PHONE_NOT_BOUND":
     case "PHONE_NOT_BOUND_TO_HOTEL":
       return "That phone isn't set up for this hotel.";
+    case "STORAGE_UNAVAILABLE":
+      return "The server can't save changes right now. Try again later.";
+    case "INTERNAL":
+      return "Something went wrong on the server. Try again.";
     case "NOT_IMPLEMENTED":
       return "This part of the demo isn't built yet.";
     default:

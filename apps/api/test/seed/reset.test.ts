@@ -123,7 +123,8 @@ describe("resetAll", () => {
 		expect(await workSnapshot()).toEqual(fresh);
 		const after = await one("SELECT revision FROM properties WHERE id = ?", DEMO_HOTEL_ID);
 		expect(after).toBeGreaterThan(before);
-		expect(await one("SELECT max(revision) FROM events WHERE property_id = ?", DEMO_HOTEL_ID)).toBe(after);
+		// seeded events that were still in place keep their numbers (rewriting them all would cost written rows)
+		expect(await one("SELECT max(revision) FROM events WHERE property_id = ?", DEMO_HOTEL_ID)).toBeLessThanOrEqual(after);
 		expect(await one("SELECT count(*) FROM installations")).toBe(0);
 		expect(await one("SELECT count(*) FROM sessions")).toBe(0);
 		// the phone hears about it and its socket is closed
@@ -343,5 +344,69 @@ describe("the demo endpoints", () => {
 		const plan = await call("GET", "/api/floors/floor_2/plan", { installation: header, token: signOn.json.session.token });
 		expect(plan.status).toBe(200);
 		expect(plan.json.plan.spaces.filter((s: { roomId: string | null }) => s.roomId !== null)).toHaveLength(14);
+	});
+});
+
+/**
+ * D1's free plan stops accepting writes after 100,000 written rows a day (every index entry
+ * counts). A reset that rewrote both hotels cost about 1,500 and a day of browser checks used the
+ * allowance up, which took the deployed demo down. These keep every reset proportional to what changed.
+ */
+describe("a reset writes only what differs", () => {
+	const order = "SELECT group_concat(id) FROM (SELECT id FROM events WHERE property_id = ? ORDER BY revision DESC, created_at DESC, id)";
+
+	it("an unused demo costs a handful of rows, whatever the scope", async () => {
+		await resetAll();
+		const again = await resetAll();
+		// the two hotels' revisions, and the rows whose times follow the real clock (work in progress, recent notes)
+		expect(again.rowsWritten).toBeGreaterThan(0);
+		expect(again.rowsWritten).toBeLessThan(40);
+		expect((await resetWorkData()).rowsWritten).toBeLessThan(40);
+		expect((await resetStaffAndPins()).rowsWritten).toBeLessThan(10);
+		expect((await clearAccessData()).rowsWritten).toBe(0);
+		expect(await workSnapshot()).toEqual(fresh);
+	});
+
+	it("keeps the stored hashes when they are already the seeded secrets", async () => {
+		const hashes = () => sql.prepare("SELECT (SELECT group_concat(password_hash) FROM admins) || (SELECT group_concat(coalesce(pin_hash, '-')) FROM (SELECT pin_hash FROM staff ORDER BY id)) AS h").first<{ h: string }>();
+		const before = await hashes();
+		await resetAll();
+		await resetStaffAndPins();
+		expect(await hashes()).toEqual(before);
+		// a changed PIN is put back
+		await sql.prepare("UPDATE staff SET pin_hash = ? WHERE id = 'staff_maya'").bind(await hashSecret("9999")).run();
+		const result = await resetStaffAndPins();
+		const maya = await one<string>("SELECT pin_hash FROM staff WHERE id = 'staff_maya'");
+		expect(await verifySecret("1111", maya)).toBe(true);
+		expect(result.rowsWritten).toBeLessThan(10);
+	});
+
+	it("a used demo costs about what was used, and comes back exactly", async () => {
+		const seedOrder = await one<string>(order, DEMO_HOTEL_ID);
+		const maya = await phone("staff_maya");
+		const now = Date.now();
+		await sql.batch([
+			sql.prepare("UPDATE jobs SET assignee_id = 'staff_maya', version = version + 1 WHERE id IN (SELECT id FROM jobs WHERE assignee_id IS NULL AND kind = 'clean' AND property_id = ? LIMIT 3)").bind(DEMO_HOTEL_ID),
+			sql.prepare("UPDATE rooms SET condition = 'clean' WHERE id = 'room_302'"),
+			sql.prepare("DELETE FROM notes WHERE id = (SELECT min(id) FROM notes)"),
+			sql.prepare("INSERT INTO staff (id, property_id, name, role, avatar_color, status, seeded, sort_order, created_at) VALUES ('staff_new', ?, 'New', 'housekeeper', '#000000', 'active', 0, 99, ?)").bind(DEMO_HOTEL_ID, now),
+			sql.prepare("INSERT INTO shifts (id, staff_id, date, starts_at, ends_at) VALUES ('shift_x', 'staff_new', ?, 1, 2)").bind(DEMO_DATE),
+			sql.prepare("INSERT INTO events (id, property_id, revision, actor_id, type, job_id, message, created_at) VALUES ('evt_new', ?, (SELECT revision + 1 FROM properties WHERE id = ?), 'staff_new', 'job.assigned', 'job_clean_402', 'x', ?)").bind(DEMO_HOTEL_ID, DEMO_HOTEL_ID, now),
+		]);
+		const result = await resetAll();
+		expect(result.rowsWritten).toBeLessThan(120);
+		expect(await workSnapshot()).toEqual(fresh);
+		expect(await one("SELECT count(*) FROM staff WHERE seeded = 0")).toBe(0);
+		expect(await one("SELECT count(*) FROM installations")).toBe(0);
+		expect(await one<string>(order, DEMO_HOTEL_ID)).toBe(seedOrder);
+		maya.log.next().catch(() => undefined);
+	});
+
+	it("numbers the seeded events again when some are missing, so their order stays the seed's", async () => {
+		const seedOrder = await one<string>(order, DEMO_HOTEL_ID);
+		await sql.prepare("DELETE FROM events WHERE id IN (SELECT id FROM events WHERE property_id = ? ORDER BY revision LIMIT 3)").bind(DEMO_HOTEL_ID).run();
+		await resetWorkData();
+		expect(await one<string>(order, DEMO_HOTEL_ID)).toBe(seedOrder);
+		expect(await workSnapshot()).toEqual(fresh);
 	});
 });

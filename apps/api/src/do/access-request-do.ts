@@ -69,6 +69,8 @@ const OPEN_STATUSES = ["pending", "reviewing"] as const;
 /** The instance that remembers hashes of replaced codes, so a stale code reads "expired", not "unknown". */
 export const REPLACED_CODES_INSTANCE = "__replaced_codes";
 const REPLACED_CODES_KEEP_MS = 24 * 60 * 60_000;
+/** After a failed alarm or a refused cancel (the database did not take the change): when to try again. */
+const ALARM_RETRY_MS = 5 * 60_000;
 
 const KEY_REQUEST_ID = "requestId";
 const KEY_DISCONNECTED_AT = "disconnectedAt";
@@ -376,7 +378,15 @@ export class AccessRequestDO extends LanceDurableObject {
 			}
 			if (!isOpen(row)) return;
 			if (onPurpose) {
-				await this.cancelOpen(row, "The app was closed.");
+				try {
+					await this.cancelOpen(row, "The app was closed.");
+				} catch (error) {
+					// The database refused the change (D1 can refuse writes for a while). The request must
+					// not stay open for ever: the alarm cancels it as soon as the database takes it.
+					console.error("AccessRequestDO could not cancel a closed request; the alarm will", error);
+					await this.ctx.storage.put(KEY_DISCONNECTED_AT, Date.now() - REQUEST_RECONNECT_GRACE_MS);
+					await this.ctx.storage.setAlarm(Date.now() + ALARM_RETRY_MS);
+				}
 				return;
 			}
 			if (this.connected(ws).length === 0) {
@@ -389,6 +399,17 @@ export class AccessRequestDO extends LanceDurableObject {
 	// ───────────── the one alarm: code refresh and reconnect grace ─────────────
 
 	override async alarm(): Promise<void> {
+		try {
+			await this.runAlarm();
+		} catch (error) {
+			// A thrown alarm is retried only a few times and then dropped, which would leave the request
+			// open with nobody connected. Keep trying at a slow, steady pace instead.
+			console.error("AccessRequestDO alarm failed; trying again later", error);
+			await this.ctx.storage.setAlarm(Date.now() + ALARM_RETRY_MS);
+		}
+	}
+
+	private async runAlarm(): Promise<void> {
 		await this.exclusive(async () => {
 			const now = Date.now();
 			for (const ws of this.ctx.getWebSockets()) {

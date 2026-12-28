@@ -31,15 +31,21 @@ await run(bin("cf"), ["deploy", ...(secrets ? ["--secrets-file", path.resolve(se
 
 // Custom domains can take a few seconds to pick up a new version.
 let healthy = false;
+let health;
 for (let attempt = 0; attempt < 10 && !healthy; attempt++) {
 	await new Promise((r) => setTimeout(r, attempt === 0 ? 3000 : 5000));
 	try {
-		const health = await (await fetch(`${APP_URL}/api/health`)).json();
+		health = await (await fetch(`${APP_URL}/api/health`)).json();
 		healthy = health.ok === true;
-		if (healthy) console.log("\nHealth:", JSON.stringify(health));
+		// The new version answers but the database refuses changes (D1's daily write limit): waiting will not help.
+		if (health.writes && health.writes.ok === false && health.d1?.ok && health.durableObject?.ok) break;
 	} catch {
 		// retry
 	}
+}
+console.log("\nHealth:", JSON.stringify(health));
+if (health?.writes?.ok === false) {
+	console.error(`\nThe Worker is deployed, but the database is not taking changes: ${health.writes.error}\nSee "Deploying" in docs/DEV.md (D1 free plan: 100,000 row writes a day, restarting at midnight UTC).`);
 }
 const shell = await fetch(APP_URL).then((r) => r.status).catch(() => 0);
 const admin = await fetch(ADMIN_URL).then((r) => r.status).catch(() => 0);
