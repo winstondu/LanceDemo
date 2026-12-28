@@ -1,0 +1,2 @@
+HASH_SECRET=local-dev-hash-secret-not-for-production
+ADMIN_CONSOLE_PASSWORD=winstonlance
