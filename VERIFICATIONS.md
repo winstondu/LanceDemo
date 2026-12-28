@@ -129,7 +129,7 @@ Step 7 uses Priya, but the new housekeeper can be assigned rooms too: new staff 
 | C5 | Admin creates a person; they enter their pre-approval code | They create a PIN and sign on without further approval | P0 | E2E | pass | earlier |
 | C6 | Reuse a code, or use one after 7 days | Refused | P1 | API | pass | earlier (reuse only) |
 | C7 | Use a pre-approval code on an unbound phone | It does not bind the phone | P1 | API | pass | not run |
-| C8 | On an unbound phone, choose **I have a code**, enter a pre-approval code, and have an admin approve the phone | The admin is asked for the phone only; the person then creates a PIN and is signed on. A wrong code is explained after approval and can be corrected | P0 | E2E | LOCAL8 | LIVE8 |
+| C8 | On an unbound phone, choose **I have a code**, enter a pre-approval code, and have an admin approve the phone | The admin is asked for the phone only; the person then creates a PIN and is signed on. A wrong code is explained after approval and can be corrected | P0 | E2E | pass | pass (second run; first run timed out loading the app) |
 | C8 | Close the app after approval but before creating a PIN | An admin-issued code lets the person finish | P1 | E2E | pass | earlier |
 
 ## 4. Floor plans
