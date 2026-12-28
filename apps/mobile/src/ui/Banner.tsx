@@ -8,9 +8,14 @@
  * A screen decides where its banner goes by rendering <BannerSlot /> in its layout (in the flow,
  * so content moves instead of being covered). Screens without a slot get the banner floating at
  * the bottom, above the tab bar and the main action.
+ *
+ * A message belongs to the step that caused it. It goes away when the person moves on to another
+ * screen; only a move made in the same breath as the message (a screen that confirms and closes
+ * itself, like "103 completed" and back to My work) carries it along.
  */
 import { Ionicons } from "@expo/vector-icons";
-import { useEffect, useSyncExternalStore } from "react";
+import { usePathname } from "expo-router";
+import { useEffect, useRef, useSyncExternalStore } from "react";
 import { Pressable, View } from "react-native";
 import { colors, radius, shadow, spacing } from "@/theme";
 import { AppText } from "./AppText";
@@ -26,7 +31,11 @@ export interface BannerOptions {
 }
 interface BannerState extends BannerOptions {
   id: number;
+  shownAt: number;
+  carried: boolean;
 }
+/** A screen change this soon after the message is part of the same action, and keeps it. */
+const SAME_ACTION_MS = 1000;
 
 let current: BannerState | null = null;
 let slots = 0;
@@ -43,7 +52,7 @@ const subscribe = (listener: () => void) => {
 
 export function showBanner(options: BannerOptions): void {
   if (timer) clearTimeout(timer);
-  current = { ...options, id: nextId++ };
+  current = { ...options, id: nextId++, shownAt: Date.now(), carried: false };
   const duration = options.duration ?? 5000;
   timer = duration > 0 ? setTimeout(dismissBanner, duration) : null;
   emit();
@@ -102,7 +111,8 @@ function BannerView({ banner }: { banner: BannerState }) {
   );
 }
 
-function useBanner(): BannerState | null {
+/** The message on show, for a screen that lays out its own place for it. */
+export function useBanner(): BannerState | null {
   return useSyncExternalStore(subscribe, () => current, () => current);
 }
 
@@ -128,6 +138,16 @@ export function BannerSlot({ padded = true }: { padded?: boolean }) {
 /** Mounted once in the root layout: shows the banner floating near the bottom when no screen has a BannerSlot. */
 export function BannerFallback({ bottom = 96 }: { bottom?: number }) {
   const banner = useBanner();
+  const pathname = usePathname();
+  const lastPath = useRef(pathname);
+  useEffect(() => {
+    if (lastPath.current === pathname) return;
+    lastPath.current = pathname;
+    if (!current) return;
+    // carried along once at most, and only by the move that came with it
+    if (current.carried || Date.now() - current.shownAt > SAME_ACTION_MS) dismissBanner();
+    else current.carried = true;
+  }, [pathname]);
   const slotCount = useSyncExternalStore(subscribe, () => slots, () => slots);
   if (!banner || slotCount > 0) return null;
   return (

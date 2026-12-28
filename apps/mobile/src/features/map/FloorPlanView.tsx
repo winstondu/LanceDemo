@@ -5,6 +5,8 @@
  * Touches never reach the drawing. A tap (a press that moved less than TAP_SLOP_PX) is converted
  * from screen to plan coordinates and hit-tested against the room polygons with the shared
  * function; a pan only starts beyond the same distance, so a pan can never count as a tap.
+ * A press that had a second finger down at any moment is never a tap either: the midpoint of an
+ * even pinch does not move, so distance alone would let a quick pinch through.
  * Each room also has an invisible accessible element ("Room 207, vacant dirty, unassigned") that
  * a screen reader or keyboard can activate.
  */
@@ -41,7 +43,7 @@ const FIT_PADDING = 10;
 const CONTROLS_HEIGHT = 46;
 
 function wholeFloor(planWidth: number, planHeight: number, viewWidth: number, viewHeight: number): ViewTransform {
-  const inset = viewHeight > 4 * CONTROLS_HEIGHT ? CONTROLS_HEIGHT : 0;
+  const inset = viewHeight > 3 * CONTROLS_HEIGHT ? CONTROLS_HEIGHT : 0;
   const t = fitTransform(planWidth, planHeight, viewWidth, viewHeight - inset, FIT_PADDING);
   return { ...t, ty: t.ty + inset };
 }
@@ -112,25 +114,46 @@ export function FloorPlanView({ onTapRoom, children, ...drawing }: FloorPlanView
   const spacesRef = useRef(plan.spaces);
   spacesRef.current = plan.spaces;
 
+  // What happened since the first finger of the current press went down. A tap only counts when
+  // it stayed one finger and neither the pan nor the pinch did anything in that time.
+  const press = useRef({ began: 0, fingers: 0, moved: 0 });
+  const moved = () => {
+    press.current.moved = Date.now();
+  };
+
   const pan = usePanGesture({
     minDistance: TAP_SLOP_PX,
     runOnJS: true,
+    onActivate: moved,
     onUpdate: (event) => {
+      moved();
       fitted.current = false;
       applyRef.current(panBy(transform.current, event.changeX, event.changeY));
     },
   });
   const pinch = usePinchGesture({
     runOnJS: true,
+    onBegin: moved,
     onUpdate: (event) => {
+      moved();
       fitted.current = false;
       applyRef.current(zoomAt(transform.current, [event.focalX, event.focalY], event.scaleChange, limits.current));
     },
+    onFinalize: moved,
   });
   const tap = useTapGesture({
     maxDistance: TAP_SLOP_PX,
     runOnJS: true,
+    onBegin: () => {
+      press.current.began = Date.now();
+      press.current.fingers = 1;
+    },
+    onTouchesDown: (event) => {
+      press.current.fingers = Math.max(press.current.fingers, event.numberOfTouches);
+    },
     onActivate: (event) => {
+      const { began, fingers, moved: movedAt } = press.current;
+      if (fingers > 1 || movedAt >= began) return;
       const t = transform.current;
       const hit = hitTest(spacesRef.current, screenToPlan([event.x, event.y], t), { snapDistance: snapDistanceInPlan(8, t) });
       tapRef.current(hit?.space.roomId ?? null);

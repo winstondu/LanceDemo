@@ -125,6 +125,7 @@ LANCE_URL=https://lance.winstondu.com LANCE_ADMIN_URL=https://lance-admin.winsto
 | `work` | `e2e/work/work.cjs` | My work, job detail, timer, notes, activity, live assignment notices | yes |
 | `map` | `e2e/map/live.cjs` | all floors, hit testing in every room, assign / undo / refusal, live updates from a second phone | yes |
 | `admin` | `e2e/admin/console.cjs` | password gate, status, sign-ins, every data tab; with `LANCE_ALLOW_RESET=1` (set automatically on a local stack) every reset and row action | only with `LANCE_ALLOW_RESET=1` |
+| `tabs` | `e2e/tabs/tabs.cjs` | the acceptance suite: every P0 check with all phones as tabs of one browser context, touch gestures, storage, the admin console's resets seen from the app, and the pictures (`LANCE_SHOTS_DIR`). `ONLY=story,look` runs some groups | yes |
 
 Do not run the resetting suites against production while someone is using the demo. Screenshots go to `LANCE_E2E_OUT` (default `e2e/out/`, ignored by git). `npx tsx --test e2e/work/logic.test.ts` runs the work screens' pure logic tests.
 

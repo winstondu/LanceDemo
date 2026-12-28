@@ -11,7 +11,7 @@ import { Ionicons } from "@expo/vector-icons";
 import { DEMO_CLOCK_LABEL } from "@lance/shared";
 import { createContext, useContext, useEffect, useId, useMemo, useSyncExternalStore } from "react";
 import { Platform, StyleSheet, useWindowDimensions, View } from "react-native";
-import { SafeAreaInsetsContext, SafeAreaFrameContext } from "react-native-safe-area-context";
+import { SafeAreaInsetsContext, SafeAreaFrameContext, useSafeAreaFrame, useSafeAreaInsets } from "react-native-safe-area-context";
 import { colors, FRAME, shadow } from "@/theme";
 import { AppText } from "./AppText";
 
@@ -28,9 +28,12 @@ export function useFrame(): FrameInfo {
 }
 
 const STATUS_BAR_HEIGHT = 32;
+const NO_INSETS = { top: 0, right: 0, bottom: 0, left: 0 };
 
 export function PhoneFrame({ children }: { children: React.ReactNode }) {
   const window = useWindowDimensions();
+  const deviceInsets = useSafeAreaInsets();
+  const deviceFrame = useSafeAreaFrame();
   const framed = Platform.OS === "web" && window.width >= FRAME.breakpoint;
   const info = useMemo<FrameInfo>(() => {
     if (!framed) return { width: window.width, height: window.height, framed: false };
@@ -38,32 +41,27 @@ export function PhoneFrame({ children }: { children: React.ReactNode }) {
     return { width: FRAME.width, height: height - STATUS_BAR_HEIGHT, framed: true };
   }, [framed, window.width, window.height]);
 
-  if (!framed) {
-    return (
-      <FrameContext.Provider value={info}>
-        <View style={styles.full} testID="phone-surface">
-          {children}
-          <OverlayHost />
-        </View>
-      </FrameContext.Provider>
-    );
-  }
+  // One tree for both layouts: only styles and the decorative status bar differ. Moving between a
+  // phone-sized and a wide window (arranging two tabs side by side) must not remount the app, or
+  // every screen would lose what the person was doing.
+  // Inside the frame there are no notches: safe-area insets are zero and the frame is the "screen".
   return (
     <FrameContext.Provider value={info}>
-      <View style={styles.backdrop}>
-        <View style={[styles.frame, shadow, { width: FRAME.width, height: info.height + STATUS_BAR_HEIGHT }]} testID="phone-frame">
-          <View style={styles.statusBar} accessibilityElementsHidden>
-            <AppText variant="smallStrong" color={colors.inkSoft}>
-              {DEMO_CLOCK_LABEL}
-            </AppText>
-            <View style={{ flexDirection: "row", gap: 6 }}>
-              <Ionicons name="wifi" size={15} color={colors.inkSoft} />
-              <Ionicons name="battery-full" size={15} color={colors.inkSoft} />
+      <View style={framed ? styles.backdrop : styles.full}>
+        <View style={framed ? [styles.frame, shadow, { width: FRAME.width, height: info.height + STATUS_BAR_HEIGHT }] : styles.full} testID={framed ? "phone-frame" : undefined}>
+          {framed ? (
+            <View style={styles.statusBar} accessibilityElementsHidden>
+              <AppText variant="smallStrong" color={colors.inkSoft}>
+                {DEMO_CLOCK_LABEL}
+              </AppText>
+              <View style={{ flexDirection: "row", gap: 6 }}>
+                <Ionicons name="wifi" size={15} color={colors.inkSoft} />
+                <Ionicons name="battery-full" size={15} color={colors.inkSoft} />
+              </View>
             </View>
-          </View>
-          {/* Inside the frame there are no notches: safe-area insets are zero and the frame is the "screen". */}
-          <SafeAreaFrameContext.Provider value={{ x: 0, y: 0, width: info.width, height: info.height }}>
-            <SafeAreaInsetsContext.Provider value={{ top: 0, right: 0, bottom: 0, left: 0 }}>
+          ) : null}
+          <SafeAreaFrameContext.Provider key="app" value={framed ? { x: 0, y: 0, width: info.width, height: info.height } : deviceFrame}>
+            <SafeAreaInsetsContext.Provider value={framed ? NO_INSETS : deviceInsets}>
               <View style={{ flex: 1 }} testID="phone-surface">
                 {children}
                 <OverlayHost />

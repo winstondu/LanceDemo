@@ -52,7 +52,7 @@ const RESETS = [
 		path: "/api/reset/staff",
 		title: "Reset users",
 		about: "Starting staff, PINs and lock states (Grace locked, Tomas without a PIN); added people removed and everyone signed off.",
-		confirm: "Staff go back to the starting list and PINs, unlocked. People added during the demo are removed. All staff are signed off; phones stay bound.",
+		confirm: "Staff go back to the starting list, PINs and lock states: Grace is locked again and Tomas has no PIN. People added during the demo are removed. All staff are signed off; phones stay bound.",
 	},
 	{
 		id: "clear-staff",

@@ -15,5 +15,8 @@ export async function signOut(): Promise<void> {
     }
   }
   clearSession();
-  queryClient.clear();
+  // Only the hotel data goes. The first screen is already on its way in and has started asking for
+  // this phone's hotels: clearing the whole cache would cut that query loose from its screen, which
+  // then showed a spinner until the next poll (15 s).
+  queryClient.removeQueries({ predicate: (query) => query.queryKey[0] !== "installation" });
 }

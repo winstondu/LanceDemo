@@ -5,6 +5,7 @@
  *   header      hotel totals, progress ("9 of 18 assigned rooms done · 2 unassigned"), Unassigned filter
  *   floor tabs  one floor at a time
  *   floor plan  rooms coloured and marked by status; pan, zoom, tap
+ *   messages    Assign only: help, the message with Undo, or "Can't assign" (a line of its own, so no room is covered)
  *   tools       Select (default) · Assign
  *   panel       Select: the tapped room, or the crew · Assign: the selected worker
  *
@@ -14,14 +15,14 @@
 import { Ionicons } from "@expo/vector-icons";
 import { progressLabel, type BoardResponseT, type BoardRoom, type BoardWorker } from "@lance/shared";
 import { useLocalSearchParams, useRouter } from "expo-router";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Pressable, ScrollView, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useLiveStatus } from "@/api/live-hooks";
 import { routes } from "@/navigation/routes";
 import { useSession } from "@/state/phone";
 import { colors, radius, spacing } from "@/theme";
-import { AppText, BannerSlot, ErrorState, IconButton, Loading, ProgressBar, Screen } from "@/ui";
+import { AppText, BannerSlot, ErrorState, IconButton, Loading, ProgressBar, Screen, useBanner, useFrame } from "@/ui";
 import { CantAssignPopup } from "./CantAssignPopup";
 import { prefetchFloorPlans, useFloorPlan, useMapBoard } from "./data";
 import { FindWorkerSheet } from "./FindWorkerSheet";
@@ -62,6 +63,8 @@ function MapContent({ board, propertyId, canAssign, onBack }: { board: BoardResp
   const insets = useSafeAreaInsets();
   const params = useLocalSearchParams<{ roomId?: string }>();
   const liveStatus = useLiveStatus();
+  const banner = useBanner();
+  const frame = useFrame();
 
   const floors = useMemo(() => [...board.floors].sort((a, b) => a.number - b.number), [board.floors]);
   const preselected = useMemo(() => board.rooms.find((r) => r.id === params.roomId) ?? null, [board.rooms, params.roomId]);
@@ -145,6 +148,7 @@ function MapContent({ board, propertyId, canAssign, onBack }: { board: BoardResp
     setSelectedRoomId(roomId);
   };
 
+  const refusal = assigning ? assignment.refused : null;
   const t = board.totals;
   const onShift = board.workers.filter((w) => w.role !== "supervisor" && w.shiftState === "on").length;
   const panelHeight = 204;
@@ -180,7 +184,8 @@ function MapContent({ board, propertyId, canAssign, onBack }: { board: BoardResp
             <ProgressBar value={t.assignedRoomsDone} max={Math.max(1, t.assignedRooms)} height={6} />
           </View>
         </View>
-        <View style={{ flexDirection: "row", paddingTop: 6 }} testID="map-totals">
+        {/* a short phone gives these 37 px to the plan */}
+        <View style={{ flexDirection: "row", paddingTop: 6, display: frame.height < 700 ? "none" : "flex" }} testID="map-totals">
           {(
             [
               [t.rooms, "Rooms"],
@@ -204,39 +209,15 @@ function MapContent({ board, propertyId, canAssign, onBack }: { board: BoardResp
       </View>
 
       {/* floor tabs */}
-      <View style={{ borderTopWidth: 1, borderBottomWidth: 1, borderColor: colors.line }}>
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ paddingHorizontal: spacing.md, gap: 6, paddingVertical: 6 }}>
-          {floors.map((floor) => {
-            const selected = floor.id === floorId;
-            const waiting = unassignedByFloor.get(floor.id) ?? 0;
-            return (
-              <Pressable
-                key={floor.id}
-                testID={`map-floor-${floor.number}`}
-                accessibilityRole="tab"
-                aria-selected={selected}
-                accessibilityLabel={`${floor.name}${waiting > 0 ? `, ${waiting} unassigned` : ""}`}
-                onPress={() => {
-                  setFloorId(floor.id);
-                  if (tool === "select") setSelectedRoomId(null);
-                }}
-                style={{ flexDirection: "row", alignItems: "center", gap: 6, height: 34, paddingHorizontal: spacing.md, borderRadius: radius.pill, backgroundColor: selected ? colors.ink : colors.chip }}
-              >
-                <AppText variant="smallStrong" color={selected ? "#FFFFFF" : colors.ink}>
-                  {floor.name}
-                </AppText>
-                {waiting > 0 ? (
-                  <View style={{ minWidth: 18, height: 18, borderRadius: 9, paddingHorizontal: 4, backgroundColor: selected ? "#FFFFFF" : colors.danger, alignItems: "center", justifyContent: "center" }}>
-                    <AppText variant="caption" color={selected ? colors.danger : "#FFFFFF"} style={{ fontSize: 11, lineHeight: 14, fontWeight: "700" }}>
-                      {waiting}
-                    </AppText>
-                  </View>
-                ) : null}
-              </Pressable>
-            );
-          })}
-        </ScrollView>
-      </View>
+      <FloorTabs
+        floors={floors}
+        floorId={floorId}
+        unassignedByFloor={unassignedByFloor}
+        onPick={(id) => {
+          setFloorId(id);
+          if (tool === "select") setSelectedRoomId(null);
+        }}
+      />
 
       {/* the floor plan */}
       <View style={{ flex: 1 }}>
@@ -278,11 +259,23 @@ function MapContent({ board, propertyId, canAssign, onBack }: { board: BoardResp
             </View>
           </View>
         ) : null}
-        {/* "Can't assign" and the message with Undo: at the bottom of the map, never over the tools or the panel */}
-        <View pointerEvents="box-none" style={{ position: "absolute", left: spacing.md, right: spacing.md, bottom: spacing.md, gap: spacing.sm }}>
-          <CantAssignPopup refused={assignment.refused} onDismiss={assignment.dismissRefusal} />
+      </View>
+
+      {/* Messages have a line of their own under the map: they never cover a room, the tools or the panel. */}
+      <View
+        style={assigning || banner ? { minHeight: assigning ? 64 : undefined, paddingHorizontal: spacing.md, paddingVertical: 6, justifyContent: "center", borderTopWidth: 1, borderTopColor: colors.line, backgroundColor: colors.canvas } : null}
+        testID="map-messages"
+      >
+        {refusal ? <CantAssignPopup refused={refusal} onDismiss={assignment.dismissRefusal} /> : null}
+        {/* always mounted, so the message never floats over the screen first; a refusal is the newer news and shows instead */}
+        <View style={refusal ? { display: "none" } : null}>
           <BannerSlot padded={false} />
         </View>
+        {assigning && !refusal && !banner ? (
+          <AppText variant="small" center color={colors.inkSoft} testID="map-assign-help">
+            Tap a room to give it to {worker.name.split(" ")[0]}. Tap it again to take it back.
+          </AppText>
+        ) : null}
       </View>
 
       {/* tools */}
@@ -304,6 +297,82 @@ function MapContent({ board, propertyId, canAssign, onBack }: { board: BoardResp
 
       <FindWorkerSheet visible={finderOpen} board={board} selectedId={workerId} onPick={pickWorker} onClose={closeFinder} />
     </Screen>
+  );
+}
+
+/**
+ * One floor at a time. Every floor has to be in sight: when the full names do not fit the width,
+ * the tabs shrink to "Floor 1 2 3 4 5" and share the row. Only a hotel with more floors than
+ * that holds scrolls.
+ */
+function FloorTabs({ floors, floorId, unassignedByFloor, onPick }: { floors: BoardResponseT["floors"]; floorId: string | null; unassignedByFloor: ReadonlyMap<string, number>; onPick: (floorId: string) => void }) {
+  const [width, setWidth] = useState(0);
+  const [compact, setCompact] = useState(false);
+  /** What the row needs with full names, measured the last time it was drawn that way. */
+  const fullWidth = useRef(0);
+  const compactRef = useRef(compact);
+  compactRef.current = compact;
+  const settle = (available: number) => {
+    if (available <= 0 || fullWidth.current <= 0) return;
+    setCompact(fullWidth.current > available + 0.5);
+  };
+  return (
+    <View
+      style={{ borderTopWidth: 1, borderBottomWidth: 1, borderColor: colors.line }}
+      onLayout={(event) => {
+        const next = event.nativeEvent.layout.width;
+        setWidth(next);
+        settle(next);
+      }}
+    >
+      <ScrollView
+        horizontal
+        showsHorizontalScrollIndicator={false}
+        contentContainerStyle={{ paddingHorizontal: spacing.md, gap: 6, paddingVertical: 6, alignItems: "center", flexGrow: compact ? 1 : 0 }}
+        onContentSizeChange={(contentWidth) => {
+          if (compactRef.current) return;
+          fullWidth.current = contentWidth;
+          settle(width);
+        }}
+        testID="map-floors"
+        {...({ dataSet: { compact: String(compact) } } as object)}
+      >
+        {compact ? (
+          <AppText variant="smallStrong" color={colors.inkSoft} style={{ marginRight: 2 }}>
+            Floor
+          </AppText>
+        ) : null}
+        {floors.map((floor) => {
+          const selected = floor.id === floorId;
+          const waiting = unassignedByFloor.get(floor.id) ?? 0;
+          return (
+            <Pressable
+              key={floor.id}
+              testID={`map-floor-${floor.number}`}
+              accessibilityRole="tab"
+              aria-selected={selected}
+              accessibilityLabel={`${floor.name}${waiting > 0 ? `, ${waiting} unassigned` : ""}`}
+              onPress={() => onPick(floor.id)}
+              style={[
+                { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 6, height: 34, borderRadius: radius.pill, backgroundColor: selected ? colors.ink : colors.chip },
+                compact ? { flexGrow: 1, flexBasis: 0, minWidth: 48, paddingHorizontal: spacing.sm } : { paddingHorizontal: spacing.md },
+              ]}
+            >
+              <AppText variant="smallStrong" color={selected ? "#FFFFFF" : colors.ink}>
+                {compact ? floor.number : floor.name}
+              </AppText>
+              {waiting > 0 ? (
+                <View style={{ minWidth: 18, height: 18, borderRadius: 9, paddingHorizontal: 4, backgroundColor: selected ? "#FFFFFF" : colors.danger, alignItems: "center", justifyContent: "center" }}>
+                  <AppText variant="caption" color={selected ? colors.danger : "#FFFFFF"} style={{ fontSize: 11, lineHeight: 14, fontWeight: "700" }}>
+                    {waiting}
+                  </AppText>
+                </View>
+              ) : null}
+            </Pressable>
+          );
+        })}
+      </ScrollView>
+    </View>
   );
 }
 

@@ -3,7 +3,7 @@
  * One command for the browser checks.
  *
  *   npm run e2e                         start a fresh seeded stack (npm run dev), run every suite, stop the stack
- *   npm run e2e -- --only=story,smoke   some suites: smoke, story, access, work, map, admin
+ *   npm run e2e -- --only=story,smoke   some suites: smoke, story, access, work, map, admin, tabs
  *   npm run e2e -- --serve              start the fresh seeded stack and leave it running for manual testing
  *   LANCE_URL=https://lance.winstondu.com LANCE_ADMIN_URL=https://lance-admin.winstondu.com npm run e2e -- --only=smoke
  *                                       run against a stack that is already up (nothing is started)
@@ -23,6 +23,7 @@ const SUITES = {
 	work: "e2e/work/work.cjs",
 	map: "e2e/map/live.cjs",
 	admin: "e2e/admin/console.cjs",
+	tabs: "e2e/tabs/tabs.cjs",
 };
 const only = option("only", Object.keys(SUITES).join(",")).split(",").filter(Boolean);
 for (const name of only) if (!SUITES[name]) throw new Error(`Unknown suite "${name}". Suites: ${Object.keys(SUITES).join(", ")}`);

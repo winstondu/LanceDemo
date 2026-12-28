@@ -97,6 +97,25 @@ function decorStyle(decor: DecorPath, pen: number): { stroke: string; width: num
   }
 }
 
+const fillOfOther = (space: PlanSpace): string => (space.kind === "corridor" || space.kind === "lobby" ? colors.mapCorridor : "#E9E9E4");
+
+/**
+ * Text that stays readable on top of the architect's lines: the same text is first drawn as a
+ * thick outline in the colour of what is behind it, which rubs out the lines around the letters.
+ */
+function Label({ halo, children, fontSize, ...text }: { halo: string; children: string; x: number; y: number; fontSize: number; fontWeight: "600" | "700"; fill: string; letterSpacing?: number }) {
+  return (
+    <>
+      <SvgText {...text} fontSize={fontSize} fontFamily={FONT} textAnchor="middle" fill={halo} stroke={halo} strokeWidth={fontSize * 0.42} strokeLinejoin="round" strokeLinecap="round">
+        {children}
+      </SvgText>
+      <SvgText {...text} fontSize={fontSize} fontFamily={FONT} textAnchor="middle">
+        {children}
+      </SvgText>
+    </>
+  );
+}
+
 function PlanDrawingImpl({ plan, metrics, views, selectedRoomId, highlightWorkerId, filterUnassigned, dimIdle, pending }: PlanDrawingProps) {
   const { pen, font } = metrics;
   const paths = useMemo(() => new Map(plan.spaces.map((s) => [s.id, polygonToPath(s.polygon)])), [plan]);
@@ -114,20 +133,8 @@ function PlanDrawingImpl({ plan, metrics, views, selectedRoomId, highlightWorker
 
       {/* non-rooms: corridors, stairs, lobby … */}
       {others.map((space) => (
-        <Path key={space.id} d={paths.get(space.id)} fill={space.kind === "corridor" || space.kind === "lobby" ? colors.mapCorridor : "#E9E9E4"} stroke={colors.mapWall} strokeWidth={pen * 1.2} strokeLinejoin="round" />
+        <Path key={space.id} d={paths.get(space.id)} fill={fillOfOther(space)} stroke={colors.mapWall} strokeWidth={pen * 1.2} strokeLinejoin="round" />
       ))}
-      {others.map((space) => {
-        if (!space.label) return null;
-        const b = polygonBounds(space.polygon);
-        const size = font * 0.52;
-        if (b.maxX - b.minX < space.label.length * size * 0.72 || b.maxY - b.minY < size * 1.6) return null;
-        return (
-          <SvgText key={space.id} x={space.labelX} y={space.labelY + size * 0.35} fontSize={size} fontFamily={FONT} fontWeight="600" fill="#9A9A94" textAnchor="middle" letterSpacing={size * 0.08}>
-            {space.label.toUpperCase()}
-          </SvgText>
-        );
-      })}
-
       {/* rooms, coloured by status */}
       {rooms.map((space) => {
         const view = views.get(space.roomId!);
@@ -155,6 +162,20 @@ function PlanDrawingImpl({ plan, metrics, views, selectedRoomId, highlightWorker
         const style = decorStyle(decor, pen);
         return <Path key={index} d={decor.d} stroke={style.stroke} strokeWidth={style.width} fill={style.fill} strokeLinecap="round" strokeLinejoin="round" />;
       })}
+
+      {/* names of the non-rooms, over the detail so that no line strikes them through */}
+      {others.map((space) => {
+        if (!space.label) return null;
+        const b = polygonBounds(space.polygon);
+        const size = font * 0.52;
+        if (b.maxX - b.minX < space.label.length * size * 0.72 || b.maxY - b.minY < size * 1.6) return null;
+        return (
+          <Label key={space.id} halo={fillOfOther(space)} x={space.labelX} y={space.labelY + size * 0.35} fontSize={size} fontWeight="600" fill="#85857F" letterSpacing={size * 0.08}>
+            {space.label.toUpperCase()}
+          </Label>
+        );
+      })}
+
 
       {/* in cleaning: a dashed blue border on top of the walls */}
       {rooms.map((space) => {
@@ -245,12 +266,12 @@ function RoomMarks({ space, view, font: f, layout, pending }: { space: PlanSpace
 
   return (
     <G>
-      <SvgText x={cx} y={numberY} fontSize={f} fontFamily={FONT} fontWeight="700" fill={c.fg} textAnchor="middle">
+      <Label halo={c.bg} x={cx} y={numberY} fontSize={f} fontWeight="700" fill={c.fg}>
         {room.number}
-      </SvgText>
-      <SvgText x={codeX} y={codeY + codeSize * 0.36} fontSize={codeSize} fontFamily={FONT} fontWeight="700" fill={c.fg} textAnchor="middle">
+      </Label>
+      <Label halo={c.bg} x={codeX} y={codeY + codeSize * 0.36} fontSize={codeSize} fontWeight="700" fill={c.fg}>
         {room.statusCode}
-      </SvgText>
+      </Label>
 
       {room.inCleaning ? <Sparkle x={sparkleAt.x} y={sparkleAt.y} r={badgeR} /> : null}
       {view.hasOpenWorkOrder ? <WorkOrderMark x={workOrderAt.x} y={workOrderAt.y} r={badgeR * 0.93} /> : null}
@@ -263,7 +284,8 @@ function RoomMarks({ space, view, font: f, layout, pending }: { space: PlanSpace
           ))}
         </G>
       ) : view.assignee ? (
-        <G opacity={view.done ? 0.6 : 1}>
+        // finished work keeps the full avatar (the tick beside it says it is done): faded initials could not be read
+        <G>
           <Circle cx={ax} cy={rowY} r={r} fill={personColors(view.assignee.avatarColor).bg} stroke="#FFFFFF" strokeWidth={f * 0.06} />
           <SvgText x={ax} y={rowY + f * 0.17} fontSize={f * 0.48} fontFamily={FONT} fontWeight="700" fill={personColors(view.assignee.avatarColor).fg} textAnchor="middle">
             {view.assignee.initials}
