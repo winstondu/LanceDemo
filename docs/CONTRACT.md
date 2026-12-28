@@ -249,7 +249,7 @@ The rules are pure functions in `packages/shared/src/assignment.ts`, with tests.
 - **Limits** (`computeWorkload`, `findLimitBreach`): Time = planned minutes of the worker's unfinished jobs against minutes left in the shift at the demo clock (housekeepers and maintenance). Rooms, Checkouts and Floors count the worker's cleans for the service date, finished or not (housekeepers only). Reaching a limit exactly is allowed; the next one is refused. Limits are the hotel defaults with the worker's overrides (`resolveLimits`).
 - **Idempotency.** The same `requestId` for the same hotel returns the first outcome again and changes nothing (`events.request_id` is unique per hotel, `events.response_json` holds the response to replay). A `noop` writes no event and returns `eventId: null`.
 - **Result.** `{result: "assigned" | "unassigned" | "moved" | "noop", job, roomNumber, fromWorkerId, toWorkerId, eventId, message, revision}`; `message` is "207 moved from Maya to Priya".
-- **Undo** (`POST /events/:id/undo`): only assignment events, only once (`events.undone_by_event_id`), only while the job is `not_started` (`UNDO_STARTED`) and its version still equals the event's `after.version` (`UNDO_STALE`). The previous worker's limits are rechecked (`LIMIT_*`); their shift is not. Undo is itself an event (`assignment.undone`) and is not undoable.
+- **Undo** (`POST /events/:id/undo`): only assignment events, only once (`events.undone_by_event_id`), only while the job is `not_started` (`UNDO_STARTED`) and its version still equals the event's `after.version` (`UNDO_STALE`). The previous worker's limits are rechecked (`LIMIT_*`); their shift is not (so no `LIMIT_TIME` merely because that shift is over). Undo is itself an event (`assignment.undone`) and is not undoable.
 
 ## 9. Seed interface (a. seed implements; d. admin-site and `/demo/reset` call)
 
@@ -259,12 +259,12 @@ Signatures are frozen in `apps/api/src/seed/types.ts` (`SeedApi`); import the fu
 |---|---|---|
 | `resetAll()` | `all` | wipes every table and loads the mock hotels: properties, the admin (`DEMO_ADMIN`: `winston@lance.live` / `lance`), staff with seeded PINs, floors, plans, rooms, shifts, jobs, notes. Phones, sessions, requests and codes are removed. |
 | `resetWorkData()` | `work` | rooms, shifts, jobs, notes and events back to the seed. `properties.revision` only moves forward. People stay signed on. |
-| `resetStaffAndPins()` | `staff` | staff back to the seeded people and PINs, unlocked; people added since are removed with their sessions, codes and shifts, and their jobs become unassigned. All staff sessions end; phones stay bound. |
+| `resetStaffAndPins()` | `staff` | staff back to the seeded people, PINs and starting state (which includes Grace locked and Tomas without a PIN, see DEMO_DATA.md); people added since are removed with their sessions, codes and shifts, and their jobs become unassigned. All staff sessions end; phones stay bound. |
 | `clearAccessData()` | `access` | removes installations, bindings, sessions, access requests and codes |
 | `seedIfEmpty()` | | runs `resetAll()` when there are no properties. The API calls it on the first request of an isolate when `AUTO_SEED` is `"1"` (production and `npm run dev`; tests set `"0"` and call `resetAll()` themselves when they want the mock hotel). |
 | `demoSignIns()` | | the admin and each hotel's staff with seeded PINs (for `/demo/info` and the admin console) |
 
-Every reset works on a database in any state, returns `ResetResult` (`{scope, counts, durationMs}`), and **after** the data is in place calls `cancelAccessRequest` for open requests it removed, `endPropertySessions` for sessions it removed, and `broadcastToAllProperties({ type: "demo.reset", scope })`.
+Every reset works on a database in any state, returns `ResetResult` (`{scope, counts, durationMs}`), calls `cancelAccessRequest` for open requests it removes (before deleting them, so requesters are told), and after the data is in place `endPropertySessions` for sessions it removed, and `broadcastToAllProperties({ type: "demo.reset", scope })`.
 
 Seed requirements the other streams rely on:
 
@@ -302,14 +302,14 @@ Each stream runs its own stack with its own port, state directory and web export
 
 | Stream | Ports |
 |---|---|
-| foundation | 8700–8709 |
-| a. seed | 8710–8719 |
-| b. api-access | 8720–8729 |
-| c. api-work | 8730–8739 |
-| d. admin-site | 8740–8749 |
-| e. app-access | 8750–8759 |
-| f. app-map | 8760–8769 |
-| g. app-work | 8770–8779 |
-| integration and verification | 8780–8799 |
+| foundation | 8800–8809 |
+| a. seed | 8810–8819 |
+| b. api-access | 8820–8829 |
+| c. api-work | 8830–8839 |
+| d. admin-site | 8840–8849 |
+| e. app-access | 8850–8859 |
+| f. app-map | 8860–8869 |
+| g. app-work | 8870–8879 |
+| integration and verification | 8900–8999 |
 
 Use the first port of your range as `LANCE_PORT`.

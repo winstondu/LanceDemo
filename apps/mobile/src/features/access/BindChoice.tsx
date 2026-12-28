@@ -1,7 +1,25 @@
-/** OWNER: app-access. STUB: replace with the real screen. */
+/** OWNER: app-access. "Bind a new property": staff ask an admin; an admin logs in. */
+import { useRouter } from "expo-router";
+import { View } from "react-native";
 import { routes } from "@/navigation/routes";
-import { Placeholder } from "@/ui";
+import { spacing } from "@/theme";
+import { AppText, Header, Screen } from "@/ui";
+import { useGoBack } from "./parts/go-back";
+import { OptionRow, SectionLabel } from "./parts/OptionRow";
 
 export default function BindChoice() {
-  return <Placeholder title="Bind a new property" owner="app-access" note="Staff: bind this phone, or sign up and bind. Admin: log in (also binds the phone)." links={[{ label: "Bind this phone", href: routes.bindRequest(false) }, { label: "Sign up and bind this phone", href: routes.bindRequest(true) }, { label: "Admin", href: routes.bindAdmin }]} />;
+  const router = useRouter();
+  const back = useGoBack(routes.home);
+  return (
+    <Screen testID="bind-choice" scroll header={<Header title="Bind a new property" onBack={back} />}>
+      <AppText variant="small">This phone can be used with a hotel once an admin approves it.</AppText>
+      <SectionLabel>Staff</SectionLabel>
+      <View style={{ gap: spacing.md }}>
+        <OptionRow icon="phone-portrait-outline" title="Bind this phone" body="You already have an account, or a code from your admin." testID="bind-phone" onPress={() => router.push(routes.bindRequest(false))} />
+        <OptionRow icon="person-add-outline" title="Sign up and bind this phone" body="You're new here." testID="bind-signup" onPress={() => router.push(routes.bindRequest(true))} />
+      </View>
+      <SectionLabel>Admin</SectionLabel>
+      <OptionRow icon="key-outline" title="Log in as admin" body="Also binds this phone to your hotel." testID="bind-admin" onPress={() => router.push(routes.bindAdmin)} />
+    </Screen>
+  );
 }

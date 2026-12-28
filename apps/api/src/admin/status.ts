@@ -1,0 +1,72 @@
+/** Backend status for the console: D1, a Durable Object round trip, hotels, live phones, version. */
+import { formatDemoTime, serviceDateAt } from "@lance/shared";
+import { env } from "cloudflare:workers";
+import { inArray } from "drizzle-orm";
+import { accessRequests, properties, TABLES_DELETE_ORDER, type TableName } from "../db/schema";
+import { d1, db } from "../lib/db";
+import { accessRequestStub, propertyStub } from "../lib/live";
+import { VERSION } from "../routes/health";
+
+interface Check<T> {
+	ok: boolean;
+	ms: number;
+	value?: T;
+	error?: string;
+}
+async function check<T>(fn: () => Promise<T>): Promise<Check<T>> {
+	const started = Date.now();
+	try {
+		const value = await fn();
+		return { ok: true, ms: Date.now() - started, value };
+	} catch (error) {
+		return { ok: false, ms: Date.now() - started, error: error instanceof Error ? error.message : String(error) };
+	}
+}
+const without = ({ ok, ms, error }: Check<unknown>) => ({ ok, ms, error });
+
+/** Rows in every table, in one round trip (sub-selects, because D1 limits the parts of a UNION). */
+export async function tableCounts(): Promise<Record<TableName, number>> {
+	const row = await d1()
+		.prepare(`SELECT ${TABLES_DELETE_ORDER.map((t) => `(SELECT count(*) FROM ${t}) AS ${t}`).join(", ")}`)
+		.first<Record<TableName, number>>();
+	return row!;
+}
+
+/** Open requests are asked one Durable Object each; more than this many are not worth waiting for. */
+const MAX_REQUESTS_ASKED = 20;
+
+/** Never throws: a broken part is reported as such, so the console can show what is wrong. */
+export async function loadStatus() {
+	const [counts, durableObject, hotels, requests] = await Promise.all([
+		check(tableCounts),
+		check(() => propertyStub("__health").ping()),
+		check(async () => {
+			const rows = await db().select().from(properties).orderBy(properties.sortOrder, properties.id);
+			return Promise.all(
+				rows.map(async (row) => ({
+					id: row.id,
+					name: row.name,
+					revision: row.revision,
+					demoClock: `${formatDemoTime(row.demoNow)}, ${serviceDateAt(row.demoNow)}`,
+					livePhones: (await check(() => propertyStub(row.id).connectionCount())).value ?? null,
+				})),
+			);
+		}),
+		check(async () => {
+			const open = await db().select({ id: accessRequests.id }).from(accessRequests).where(inArray(accessRequests.status, ["pending", "reviewing"]));
+			const connected = await Promise.all(open.slice(0, MAX_REQUESTS_ASKED).map((r) => accessRequestStub(r.id).isConnected().catch(() => false)));
+			return { open: open.length, connected: connected.filter(Boolean).length };
+		}),
+	]);
+	return {
+		ok: counts.ok && durableObject.ok && hotels.ok,
+		time: Date.now(),
+		version: { name: VERSION, id: env.CF_VERSION?.id ?? "", deployedAt: env.CF_VERSION?.timestamp ?? "" },
+		d1: without(counts),
+		durableObject: without(durableObject),
+		seeded: (counts.value?.properties ?? 0) > 0,
+		hotels: hotels.value ?? [],
+		requests: requests.value ?? null,
+		counts: counts.value ?? null,
+	};
+}

@@ -1,0 +1,62 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Harbor Inn, Ground floor. Source floor plan: 10 units = 1 m. Conventions: floorplans/README.md. Redraw with: npx tsx floorplans/draw.ts -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 404 164" width="808" height="328" data-property="harbor-inn" data-floor="1" data-name="Ground floor">
+  <title>Harbor Inn: Ground floor</title>
+  <style>
+    svg { background: #f6f6f4; font-family: Helvetica, Arial, sans-serif; }
+    #outline { fill: #ffffff; stroke: none; }
+    .space { stroke: none; }
+    .space[data-kind="guestroom"] { fill: #f4efe4; }
+    .space[data-kind="corridor"], .space[data-kind="lobby"] { fill: #fbfaf6; }
+    .space[data-kind="stairs"], .space[data-kind="elevator"] { fill: #e6e6e1; }
+    .space[data-kind="service"], .space[data-kind="office"], .space[data-kind="other"] { fill: #ecece7; }
+    #decor path { fill: none; stroke-linecap: butt; stroke-linejoin: miter; }
+    .outline { stroke: #26262a; }
+    .wall { stroke: #26262a; }
+    .door { stroke: #5c5c58; }
+    .window { stroke: #4f86ad; }
+    .fixture { stroke: #a3a39b; }
+    .stairs { stroke: #8d8d86; }
+    .label { fill: #9a9a94; font-size: 5px; text-anchor: middle; letter-spacing: 0.4px; }
+    #annotations text { text-anchor: middle; }
+    #annotations .number { fill: #26262a; font-size: 9px; font-weight: 700; }
+    #annotations .name { fill: #8a8a84; font-size: 4.6px; letter-spacing: 0.4px; }
+  </style>
+  <polygon id="outline" points="12,12 392,12 392,152 52,152 12,112"/>
+  <g id="spaces">
+    <polygon id="space-lobby" class="space" data-kind="lobby" data-label="Lobby" data-label-x="52" data-label-y="67" points="12,12 92,12 92,152 52,152 12,112"/>
+    <polygon id="space-corridor" class="space" data-kind="corridor" data-label="Gallery" data-label-x="242" data-label-y="102" points="92,92 392,92 392,112 92,112"/>
+    <polygon id="space-breakfast" class="space" data-kind="other" data-label="Breakfast" data-label-x="142" data-label-y="132" points="92,112 192,112 192,152 92,152"/>
+    <polygon id="space-laundry" class="space" data-kind="service" data-label="Laundry" data-label-x="227" data-label-y="132" points="192,112 262,112 262,152 192,152"/>
+    <polygon id="space-workshop" class="space" data-kind="service" data-label="Workshop" data-label-x="297" data-label-y="132" points="262,112 332,112 332,152 262,152"/>
+    <polygon id="space-store" class="space" data-kind="service" data-label="Store" data-label-x="362" data-label-y="132" points="332,112 392,112 392,152 332,152"/>
+    <polygon id="room-101" class="space" data-kind="guestroom" data-label-x="117" data-label-y="43.2" points="92,12 142,12 142,92 92,92"/>
+    <polygon id="room-102" class="space" data-kind="guestroom" data-label-x="167" data-label-y="43.2" points="142,12 192,12 192,92 142,92"/>
+    <polygon id="room-103" class="space" data-kind="guestroom" data-label-x="217" data-label-y="43.2" points="192,12 242,12 242,92 192,92"/>
+    <polygon id="room-104" class="space" data-kind="guestroom" data-label-x="267" data-label-y="43.2" points="242,12 292,12 292,92 242,92"/>
+    <polygon id="room-105" class="space" data-kind="guestroom" data-label-x="317" data-label-y="43.2" points="292,12 342,12 342,92 292,92"/>
+    <polygon id="room-106" class="space" data-kind="guestroom" data-label-x="367" data-label-y="43.2" points="342,12 392,12 392,92 342,92"/>
+  </g>
+  <g id="decor">
+    <path class="fixture" stroke-width="0.6" d="M58 22 L86 22 L86 54 L77 54 L77 31 L58 31 L58 22 M20 42 L29 42 L29 72 L20 72 L20 42 M36 52 L45 52 L45 62 L36 62 L36 52 M120.2 70 L140.8 70 L140.8 77.5 L120.2 77.5 L120.2 70 M140.8 87.8 L140.3 88.98 L139 89.7 L137.4 89.7 L136.1 88.98 L135.6 87.8 L136.1 86.62 L137.4 85.9 L139 85.9 L140.3 86.62 L140.8 87.8 M137 83.5 L141.2 83.5 L141.2 78.5 L137 78.5 L137 83.5 M121 41 L141 41 L141 59.5 L121 59.5 L121 41 M136 41 L136 59.5 M143.2 70 L163.8 70 L163.8 77.5 L143.2 77.5 L143.2 70 M148.4 87.8 L147.9 88.98 L146.6 89.7 L145 89.7 L143.7 88.98 L143.2 87.8 L143.7 86.62 L145 85.9 L146.6 85.9 L147.9 86.62 L148.4 87.8 M142.8 83.5 L147 83.5 L147 78.5 L142.8 78.5 L142.8 83.5 M143 50 L162.5 50 L162.5 64 L143 64 L143 50 M148 50 L148 64 M143 30 L162.5 30 L162.5 44 L143 44 L143 30 M148 30 L148 44 M220.2 70 L240.8 70 L240.8 77.5 L220.2 77.5 L220.2 70 M240.8 87.8 L240.3 88.98 L239 89.7 L237.4 89.7 L236.1 88.98 L235.6 87.8 L236.1 86.62 L237.4 85.9 L239 85.9 L240.3 86.62 L240.8 87.8 M237 83.5 L241.2 83.5 L241.2 78.5 L237 78.5 L237 83.5 M221 41 L241 41 L241 59.5 L221 59.5 L221 41 M236 41 L236 59.5 M243.2 70 L263.8 70 L263.8 77.5 L243.2 77.5 L243.2 70 M248.4 87.8 L247.9 88.98 L246.6 89.7 L245 89.7 L243.7 88.98 L243.2 87.8 L243.7 86.62 L245 85.9 L246.6 85.9 L247.9 86.62 L248.4 87.8 M242.8 83.5 L247 83.5 L247 78.5 L242.8 78.5 L242.8 83.5 M243 41 L263 41 L263 59.5 L243 59.5 L243 41 M248 41 L248 59.5 M320.2 70 L340.8 70 L340.8 77.5 L320.2 77.5 L320.2 70 M340.8 87.8 L340.3 88.98 L339 89.7 L337.4 89.7 L336.1 88.98 L335.6 87.8 L336.1 86.62 L337.4 85.9 L339 85.9 L340.3 86.62 L340.8 87.8 M337 83.5 L341.2 83.5 L341.2 78.5 L337 78.5 L337 83.5 M321.5 50 L341 50 L341 64 L321.5 64 L321.5 50 M336 50 L336 64 M321.5 30 L341 30 L341 44 L321.5 44 L321.5 30 M336 30 L336 44 M343.2 70 L363.8 70 L363.8 77.5 L343.2 77.5 L343.2 70 M348.4 87.8 L347.9 88.98 L346.6 89.7 L345 89.7 L343.7 88.98 L343.2 87.8 L343.7 86.62 L345 85.9 L346.6 85.9 L347.9 86.62 L348.4 87.8 M342.8 83.5 L347 83.5 L347 78.5 L342.8 78.5 L342.8 83.5 M343 41 L363 41 L363 59.5 L343 59.5 L343 41 M348 41 L348 59.5 M122.5 134 L121.45 137.23 L118.7 139.23 L115.3 139.23 L112.55 137.23 L111.5 134 L112.55 130.77 L115.3 128.77 L118.7 128.77 L121.45 130.77 L122.5 134 M147.5 134 L146.45 137.23 L143.7 139.23 L140.3 139.23 L137.55 137.23 L136.5 134 L137.55 130.77 L140.3 128.77 L143.7 128.77 L146.45 130.77 L147.5 134 M172.5 134 L171.45 137.23 L168.7 139.23 L165.3 139.23 L162.55 137.23 L161.5 134 L162.55 130.77 L165.3 128.77 L168.7 128.77 L171.45 130.77 L172.5 134 M226 142 L235 142 L235 150 L226 150 L226 142 M238 142 L247 142 L247 150 L238 150 L238 142 M250 142 L259 142 L259 150 L250 150 L250 142 M292 143 L328 143 L328 150 L292 150 L292 143"/>
+    <path class="wall" stroke-width="0.8" d="M119 69 L142 69 M142 69 L142 92 M142 92 L119 92 M119 92 L119 88.5 M119 80 L119 69 M142 69 L165 69 M165 69 L165 80 M165 88.5 L165 92 M165 92 L142 92 M142 92 L142 69 M219 69 L242 69 M242 69 L242 92 M242 92 L219 92 M219 92 L219 88.5 M219 80 L219 69 M242 69 L265 69 M265 69 L265 80 M265 88.5 L265 92 M265 92 L242 92 M242 92 L242 69 M319 69 L342 69 M342 69 L342 92 M342 92 L319 92 M319 92 L319 88.5 M319 80 L319 69 M342 69 L365 69 M365 69 L365 80 M365 88.5 L365 92 M365 92 L342 92 M342 92 L342 69"/>
+    <path class="wall" stroke-width="1.6" d="M142 12 L142 92 M142 92 L104.5 92 M95.5 92 L92 92 M92 92 L92 12 M192 12 L192 92 M192 92 L188.5 92 M179.5 92 L142 92 M242 12 L242 92 M242 92 L204.5 92 M195.5 92 L192 92 M292 12 L292 92 M292 92 L288.5 92 M279.5 92 L242 92 M342 12 L342 92 M342 92 L304.5 92 M295.5 92 L292 92 M392 92 L388.5 92 M379.5 92 L342 92 M92 112 L102 112 M122 112 L192 112 M192 112 L192 152 M92 152 L92 112 M192 112 L202 112 M211 112 L262 112 M262 112 L262 152 M262 112 L272 112 M281 112 L332 112 M332 112 L332 152 M332 112 L342 112 M351 112 L392 112"/>
+    <path class="outline" stroke-width="3" d="M12 32 L12 12 L32 12 M72 12 L107 12 M127 12 L157 12 M177 12 L207 12 M227 12 L257 12 M277 12 L307 12 M327 12 L357 12 M377 12 L392 12 L392 97 M392 107 L392 152 L167 152 M117 152 L52 152 L39 139 M25 125 L12 112 L12 82"/>
+    <path class="door" stroke-width="0.6" d="M25 125 L32 118 M32 118 L33.57 120.05 L34.56 122.44 L34.9 125 L34.56 127.56 L33.57 129.95 L32 132 M39 139 L46 132 M46 132 L43.95 130.43 L41.56 129.44 L39 129.1 L36.44 129.44 L34.05 130.43 L32 132 M95.5 92 L95.5 83 M95.5 83 L97.83 83.31 L100 84.21 L101.86 85.64 L103.29 87.5 L104.19 89.67 L104.5 92 M188.5 92 L188.5 83 M188.5 83 L186.17 83.31 L184 84.21 L182.14 85.64 L180.71 87.5 L179.81 89.67 L179.5 92 M195.5 92 L195.5 83 M195.5 83 L197.83 83.31 L200 84.21 L201.86 85.64 L203.29 87.5 L204.19 89.67 L204.5 92 M288.5 92 L288.5 83 M288.5 83 L286.17 83.31 L284 84.21 L282.14 85.64 L280.71 87.5 L279.81 89.67 L279.5 92 M295.5 92 L295.5 83 M295.5 83 L297.83 83.31 L300 84.21 L301.86 85.64 L303.29 87.5 L304.19 89.67 L304.5 92 M388.5 92 L388.5 83 M388.5 83 L386.17 83.31 L384 84.21 L382.14 85.64 L380.71 87.5 L379.81 89.67 L379.5 92 M202 112 L202 121 M202 121 L204.33 120.69 L206.5 119.79 L208.36 118.36 L209.79 116.5 L210.69 114.33 L211 112 M272 112 L272 121 M272 121 L274.33 120.69 L276.5 119.79 L278.36 118.36 L279.79 116.5 L280.69 114.33 L281 112 M342 112 L342 121 M342 121 L344.33 120.69 L346.5 119.79 L348.36 118.36 L349.79 116.5 L350.69 114.33 L351 112 M392 97 L382 97 M382 97 L382.34 99.59 L383.34 102 L384.93 104.07 L387 105.66 L389.41 106.66 L392 107"/>
+    <path class="window" stroke-width="0.7" d="M10.9 32 L10.9 82 M13.1 32 L13.1 82 M12 32 L12 82 M32 13.1 L72 13.1 M32 10.9 L72 10.9 M32 12 L72 12 M107 13.1 L127 13.1 M107 10.9 L127 10.9 M107 12 L127 12 M177 10.9 L157 10.9 M177 13.1 L157 13.1 M177 12 L157 12 M207 13.1 L227 13.1 M207 10.9 L227 10.9 M207 12 L227 12 M277 10.9 L257 10.9 M277 13.1 L257 13.1 M277 12 L257 12 M307 13.1 L327 13.1 M307 10.9 L327 10.9 M307 12 L327 12 M377 10.9 L357 10.9 M377 13.1 L357 13.1 M377 12 L357 12 M117 153.1 L167 153.1 M117 150.9 L167 150.9 M117 152 L167 152"/>
+  </g>
+  <!-- For people reading the drawing. The import ignores this group: room numbers come from the ids above. -->
+  <g id="annotations">
+    <text class="number" x="117" y="46.2">101</text>
+    <text class="number" x="167" y="46.2">102</text>
+    <text class="number" x="217" y="46.2">103</text>
+    <text class="number" x="267" y="46.2">104</text>
+    <text class="number" x="317" y="46.2">105</text>
+    <text class="number" x="367" y="46.2">106</text>
+    <text class="name" x="52" y="68.6">LOBBY</text>
+    <text class="name" x="142" y="133.6">BREAKFAST</text>
+    <text class="name" x="227" y="133.6">LAUNDRY</text>
+    <text class="name" x="297" y="133.6">WORKSHOP</text>
+    <text class="name" x="362" y="133.6">STORE</text>
+  </g>
+</svg>

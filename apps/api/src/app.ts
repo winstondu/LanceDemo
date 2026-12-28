@@ -69,6 +69,8 @@ app.all("*", (c) => {
  */
 export function canonicalAssetRequest(request: Request): Request {
 	const url = new URL(request.url);
+	// The local dev server is the other way round: it finds "@expo/…" but answers "%40expo/…" with index.html.
+	if (/(^|\.)localhost$|^127\.0\.0\.1$/.test(url.hostname)) return request;
 	let canonical: string;
 	try {
 		canonical = url.pathname

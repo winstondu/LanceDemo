@@ -108,9 +108,9 @@ describe("auth", () => {
 		expect((await resolveSession(housekeeper.token, installationId))?.kind).toBe("staff");
 		expect(await resolveSession(housekeeper.token, "another-installation")).toBeNull();
 
-		// staff level passes the guard and reaches the stub
-		const stubbed = await call("GET", "/api/me/jobs", { installation, token: housekeeper.token });
-		expect(stubbed.status).toBe(501);
+		// staff level passes the guard and reaches the handler (api-work implemented it; it was a 501 stub)
+		const reached = await call("GET", "/api/me/jobs", { installation, token: housekeeper.token });
+		expect(reached.status).toBe(200);
 		// supervisor-only and admin-only endpoints refuse a housekeeper
 		const assign = await call("POST", "/api/properties/p1/assignments", { installation, token: housekeeper.token, body: {} });
 		expect(assign.json.error).toMatchObject({ code: "ROLE_FORBIDDEN", values: { role: "housekeeper" } });

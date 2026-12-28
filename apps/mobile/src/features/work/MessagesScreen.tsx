@@ -1,7 +1,22 @@
-/** OWNER: app-work. STUB: replace with the real screen. */
-import { routes } from "@/navigation/routes";
-import { Placeholder } from "@/ui";
+/** OWNER: app-work. Messaging is out of scope; the tab stays where the original has it. */
+import { View } from "react-native";
+import { EmptyState, Header, Screen } from "@/ui";
+import { FocusedBannerSlot } from "./parts";
 
 export default function MessagesScreen() {
-  return <Placeholder title="Messages" owner="app-work" note="Placeholder tab (messaging is out of scope)." links={[]} />;
+  return (
+    <Screen
+      testID="messages-screen"
+      header={
+        <>
+          <Header title="Messages" />
+          <FocusedBannerSlot />
+        </>
+      }
+    >
+      <View style={{ flex: 1, justifyContent: "center" }}>
+        <EmptyState title="No messages here" body="Messaging isn't part of this prototype. Notes on a room or work order are shared with everyone at the hotel." />
+      </View>
+    </Screen>
+  );
 }

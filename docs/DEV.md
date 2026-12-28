@@ -24,6 +24,7 @@ npm workspaces, Node 22. Install once at the root: `npm install`.
 | `npm test` | Vitest: shared (plain) and api (inside the Workers runtime with a throw-away D1 and Durable Objects) |
 | `npm run dev` | The whole stack on one origin with a freshly migrated local database |
 | `npm run build:web` | Export the Expo app for the web |
+| `npm run e2e` | One command: a fresh seeded stack on one port, every browser suite against it, then stop. `-- --serve` leaves the stack up for manual testing |
 | `npm run deploy` | Typecheck, test, export, migrate remote D1, deploy the Worker, check it answers |
 
 Scoped runs while iterating:
@@ -99,12 +100,35 @@ expect(await log.next()).toMatchObject({ type: "ready" });
 
 **Browser** (`e2e/`): Playwright is preinstalled; `require("playwright")` works anywhere, never run `playwright install`. `e2e/lib.cjs` has `launch`, `openPhone` (one tab = one separate phone), `browserStorage` / `assertNoBrowserStorage`, `shot`, `phoneState`.
 
+One command starts a fresh, migrated and seeded stack on one port (app, API and admin console), runs the suites and stops it:
+
 ```sh
-LANCE_URL=http://127.0.0.1:8750 node e2e/smoke.cjs      # local stack
-LANCE_URL=https://lance.winstondu.com node e2e/smoke.cjs # production
+S=/tmp/claude-0/s/443332858486/scratchpad/<you>
+LANCE_PORT=8900 LANCE_STATE_DIR=$S/state LANCE_WEB_DIST=$S/web LANCE_E2E_OUT=$S/out npm run e2e
+npm run e2e -- --only=story,smoke     # some suites
+npm run e2e -- --serve                # only start the stack and leave it up: app on http://127.0.0.1:$LANCE_PORT,
+                                      # admin console on http://lance-admin.localhost:$LANCE_PORT (password winstonlance)
 ```
 
-The smoke check covers: the shell renders (phone frame on a wide window, full screen on a phone), guarded and unknown paths land on the first screen, tabs are separate phones, nothing is stored in the browser, `/api/health`, and the admin host.
+Against a stack that is already running (nothing is started; set both URLs):
+
+```sh
+LANCE_URL=http://127.0.0.1:8900 node e2e/story.cjs
+LANCE_URL=https://lance.winstondu.com LANCE_ADMIN_URL=https://lance-admin.winstondu.com npm run e2e -- --only=smoke,admin
+```
+
+| Suite | File | Covers | Resets the demo data |
+|---|---|---|---|
+| `smoke` | `e2e/smoke.cjs` | shell renders, guarded paths, tabs are separate phones, nothing stored in the browser, `/api/health`, admin host | no |
+| `story` | `e2e/story.cjs` | the main story of VERIFICATIONS.md tapped through the real screens on four phones (admin bind, sign-up and approval, PIN, map, assign, My work, start, complete, live map) | yes |
+| `access` | `e2e/access/access.cjs` | binding, requests, PINs, codes, QR scanning with a fake camera, demo reset | yes |
+| `work` | `e2e/work/work.cjs` | My work, job detail, timer, notes, activity, live assignment notices | yes |
+| `map` | `e2e/map/live.cjs` | all floors, hit testing in every room, assign / undo / refusal, live updates from a second phone | yes |
+| `admin` | `e2e/admin/console.cjs` | password gate, status, sign-ins, every data tab; with `LANCE_ALLOW_RESET=1` (set automatically on a local stack) every reset and row action | only with `LANCE_ALLOW_RESET=1` |
+
+Do not run the resetting suites against production while someone is using the demo. Screenshots go to `LANCE_E2E_OUT` (default `e2e/out/`, ignored by git). `npx tsx --test e2e/work/logic.test.ts` runs the work screens' pure logic tests.
+
+Because the app keeps nothing in the browser, an "already bound" phone in a test is made by logging in as admin in that tab, choosing the hotel and logging out again.
 
 ## Deploying
 

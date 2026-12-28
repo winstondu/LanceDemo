@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Lance demo admin</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="/console.css">
+</head>
+<body>
+
+<main id="gate" class="gate">
+	<form id="gate-form" autocomplete="off">
+		<h1>Lance demo admin</h1>
+		<label for="password">Password</label>
+		<input id="password" type="password" autocomplete="off" autofocus required data-testid="gate-password">
+		<p id="gate-error" class="gate-error" role="alert" data-testid="gate-error"></p>
+		<button type="submit" class="primary" data-testid="gate-submit">Open</button>
+		<p class="quiet">Nothing is saved in this browser. Reloading the page asks again.</p>
+	</form>
+</main>
+
+<div id="console" hidden data-testid="console">
+	<header class="top">
+		<h1>Lance demo admin</h1>
+		<nav>
+			<a id="app-link" href="https://lance.winstondu.com" target="_blank" rel="noopener noreferrer">Open the app</a>
+			<button type="button" id="refresh" data-testid="refresh">Refresh</button>
+			<button type="button" id="lock" data-testid="lock">Lock</button>
+		</nav>
+	</header>
+
+	<main class="page">
+		<div id="result" class="result" role="status" aria-live="polite" hidden data-testid="result"></div>
+
+		<section aria-labelledby="h-status">
+			<h2 id="h-status">Status</h2>
+			<div id="status" data-testid="status"></div>
+		</section>
+
+		<div class="pair">
+			<section aria-labelledby="h-signins">
+				<h2 id="h-signins">Sign-ins for the app</h2>
+				<div id="signins" data-testid="signins"></div>
+			</section>
+			<section aria-labelledby="h-resets">
+				<h2 id="h-resets">Resets</h2>
+				<ul id="resets" class="resets" data-testid="resets"></ul>
+			</section>
+		</div>
+
+		<section aria-labelledby="h-data">
+			<h2 id="h-data">Data</h2>
+			<div class="tabs" role="tablist" aria-label="Tables" id="tabs" data-testid="tabs"></div>
+			<div class="filters">
+				<label>Hotel <select id="hotel" data-testid="hotel-filter"><option value="">All hotels</option></select></label>
+				<label id="search-label">Search <input id="search" type="search" autocomplete="off" data-testid="search"></label>
+				<span id="shown" class="quiet" data-testid="shown"></span>
+			</div>
+			<div id="view" role="tabpanel" data-testid="view"></div>
+		</section>
+	</main>
+</div>
+
+<dialog id="confirm" aria-labelledby="confirm-title" data-testid="confirm">
+	<h2 id="confirm-title"></h2>
+	<p id="confirm-text"></p>
+	<div class="dialog-buttons">
+		<button type="button" id="confirm-no" data-testid="confirm-no">Go back</button>
+		<button type="button" id="confirm-yes" class="primary" data-testid="confirm-yes"></button>
+	</div>
+</dialog>
+
+<script src="/console.js"></script>
+</body>
+</html>

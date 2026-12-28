@@ -1,0 +1,586 @@
+#!/usr/bin/env node
+/**
+ * Access flows end to end in real browser tabs: node e2e/access/access.cjs
+ *   LANCE_URL  target (default http://127.0.0.1:8787)
+ *   ONLY=scan,reset   run some of the groups
+ *
+ * It RESETS THE DEMO at the start and at the end. IDs in brackets are checks from VERIFICATIONS.md.
+ */
+const fs = require("node:fs");
+const path = require("node:path");
+const { execFileSync } = require("node:child_process");
+const { chromium } = require("playwright");
+const { BASE_URL, OUT_DIR, launch, openPhone, browserStorage, assertNoBrowserStorage, shot, phoneState } = require("../lib.cjs");
+
+const id = (testId) => `[data-testid="${testId}"]`;
+const passed = [];
+const failed = [];
+const phones = [];
+const ok = (condition, name, detail = "") => {
+	(condition ? passed : failed).push(name);
+	console.log(`${condition ? "ok  " : "FAIL"} ${name}${condition ? "" : ` ${detail}`}`);
+};
+const seen = async (page, testId, timeout = 10_000) => page.locator(`${id(testId)}:visible`).first().waitFor({ timeout });
+const tap = async (page, testId) => page.locator(`${id(testId)}:visible`).last().click();
+const fill = async (page, testId, value) => page.locator(`${id(testId)}:visible`).last().fill(value);
+const text = async (page, testId) => (await page.locator(`${id(testId)}:visible`).last().innerText()).trim();
+const bodyHas = async (page, value, timeout = 10_000) =>
+	page.locator(`text=${value}`).locator("visible=true").first().waitFor({ timeout }).then(() => true, () => false);
+const enterPin = async (page, pin) => {
+	for (const digit of pin) await tap(page, `pin-key-${digit}`);
+};
+const post = async (route, body, headers = {}) => {
+	const response = await fetch(`${BASE_URL}/api${route}`, { method: "POST", headers: { "Content-Type": "application/json", ...headers }, body: JSON.stringify(body ?? {}) });
+	return { status: response.status, json: await response.json() };
+};
+const resetDemo = () => post("/demo/reset", { scope: "all" });
+
+let browser;
+let info;
+async function phone(options) {
+	const page = await openPhone(browser, options);
+	phones.push(page);
+	await seen(page, "first-screen");
+	await page.waitForFunction(() => window.__lance.phone().installation !== null);
+	return page;
+}
+async function adminLogin(page, password = info.admin.password) {
+	await fill(page, "admin-username", info.admin.username);
+	await fill(page, "admin-password", password);
+	await tap(page, "admin-login-submit");
+}
+/** Bind a phone to a hotel by logging in as admin. Stays in the admin panel. */
+async function bindAsAdmin(page, propertyId) {
+	await tap(page, "bind-new-property");
+	await tap(page, "bind-admin");
+	await adminLogin(page);
+	await seen(page, "admin-choose-hotel");
+	await tap(page, `choose-hotel-${propertyId}`);
+	await seen(page, "admin-panel");
+}
+/** A phone bound to `propertyId`, on the first screen. */
+async function boundPhone(propertyId, options) {
+	const page = await phone(options);
+	await bindAsAdmin(page, propertyId);
+	await tap(page, "admin-logout");
+	await seen(page, `property-${propertyId}`);
+	return page;
+}
+async function openRequest(admin, code) {
+	await tap(admin, "admin-approve");
+	await Promise.race([seen(admin, "approve-type"), seen(admin, "approve-scan")]);
+	if (await admin.locator(`${id("enter-code-instead")}:visible`).count()) await tap(admin, "enter-code-instead").catch(() => {});
+	await seen(admin, "approve-type");
+	await fill(admin, "request-code-input", code);
+	await tap(admin, "request-code-submit");
+	await seen(admin, "review-request");
+}
+async function signUpForm(page, name, role) {
+	await seen(page, "signup-form");
+	await fill(page, "person-name", name);
+	await tap(page, `role-${role}`);
+	await tap(page, "signup-submit");
+	await seen(page, "request-code");
+	return text(page, "request-code");
+}
+
+const groups = {
+	async binding(ctx) {
+		const page = await phone();
+		await seen(page, "no-properties");
+		ok(true, "[A1] a new tab has no properties and offers to bind one");
+		await shot(page, "access-01-first");
+		await tap(page, "bind-new-property");
+		await seen(page, "bind-choice");
+		await shot(page, "access-02-bind");
+		await tap(page, "bind-admin");
+		await adminLogin(page, "wrong");
+		ok(await bodyHas(page, "That username or password isn't right."), "[A3] a wrong admin password is explained");
+		ok((await phoneState(page)).session === null, "[A3] and nobody is logged in");
+		await shot(page, "access-03-admin-login");
+		await adminLogin(page);
+		await seen(page, "admin-choose-hotel");
+		await shot(page, "access-04-choose-hotel");
+		await tap(page, `choose-hotel-${ctx.hotel.id}`);
+		await seen(page, "admin-panel");
+		ok((await text(page, "admin-hotel")) === ctx.hotel.name, "[A2] the admin chooses a hotel and the phone is bound to it");
+		await shot(page, "access-05-admin-panel");
+
+		// second hotel on the same phone
+		await tap(page, "admin-change-hotel");
+		await seen(page, "hotel-sheet");
+		await shot(page, "access-06-change-hotel");
+		await tap(page, `choose-hotel-${ctx.other.id}`);
+		await page.waitForFunction((name) => [...document.querySelectorAll('[data-testid="admin-hotel"]')].some((e) => e.textContent === name), ctx.other.name);
+		await tap(page, "admin-bind-phone");
+		await page.locator(id("admin-bind-phone")).waitFor({ state: "detached" });
+		await tap(page, "admin-logout");
+		await seen(page, `property-${ctx.hotel.id}`);
+		await seen(page, `property-${ctx.other.id}`);
+		await shot(page, "access-07-two-properties");
+		const names = async (hotel) => {
+			await tap(page, `property-${hotel.id}`);
+			await seen(page, `staff-${hotel.staff[0].id}`);
+			const shown = await page.locator('[data-testid^="staff-"]:visible').count();
+			await tap(page, "header-back");
+			await seen(page, "first-screen");
+			return shown;
+		};
+		ok((await names(ctx.hotel)) === ctx.hotel.staff.length && (await names(ctx.other)) === ctx.other.staff.length, "[A5] two hotels on one phone, each with only its own staff");
+	},
+
+	async requests(ctx) {
+		const admin = await phone();
+		await bindAsAdmin(admin, ctx.hotel.id);
+
+		// [A4] phone only
+		const phoneOnly = await phone();
+		await tap(phoneOnly, "bind-new-property");
+		await tap(phoneOnly, "bind-phone");
+		await seen(phoneOnly, "request-code");
+		const code = await text(phoneOnly, "request-code");
+		ok(/^[A-Z0-9]{4}-[A-Z0-9]{4}$/.test(code), "a typed code is shown");
+		ok(
+			(await bodyHas(phoneOnly, "Show this code to your admin")) &&
+				(await bodyHas(phoneOnly, "Keep the app open and your phone on until you're approved. If you close the app, you'll need a new code.")),
+			"the exact message is shown with the code",
+		);
+		await shot(phoneOnly, "access-10-request-code");
+
+		await tap(admin, "admin-approve");
+		await seen(admin, "approve-type");
+		ok(await bodyHas(admin, "Type the code instead."), "[B8] without a camera the admin gets the typing screen");
+		await fill(admin, "request-code-input", "zzzz9999");
+		await tap(admin, "request-code-submit");
+		ok(await bodyHas(admin, "No open request has that code."), "[B9] an invalid code is explained");
+		await shot(admin, "access-11-invalid-code");
+		await fill(admin, "request-code-input", code.toLowerCase().replace("-", ""));
+		await tap(admin, "request-code-submit");
+		await seen(admin, "review-request");
+		ok((await text(admin, "review-hotel")) === ctx.hotel.name, "the review names the hotel");
+		ok((await admin.locator(`${id("review-phone")}:visible`).count()) === 1 && (await admin.locator(`${id("review-person")}:visible`).count()) === 0, "[A4] a phone request shows only the phone");
+		ok((await admin.locator(`${id("review-approve-phone")}:visible`).count()) === 0, "and only Approve and Reject");
+		await seen(phoneOnly, "request-reviewing");
+		ok(await bodyHas(phoneOnly, "Your admin is reviewing this."), "[B6] the requester sees that it is being reviewed");
+		await shot(phoneOnly, "access-12-reviewing");
+
+		// leaving the review and coming back to it
+		await tap(admin, "header-back");
+		await seen(admin, "admin-open-review");
+		await tap(admin, "admin-open-review");
+		await seen(admin, "review-request");
+		ok(true, "an unfinished review can be reopened from the panel");
+
+		await tap(admin, "review-approve");
+		await seen(admin, "admin-panel");
+		await seen(phoneOnly, "request-phone-approved");
+		await shot(phoneOnly, "access-13-phone-approved");
+		await tap(phoneOnly, "request-action-0");
+		await seen(phoneOnly, "property-entry");
+		await seen(phoneOnly, `staff-${ctx.hotel.staff[0].id}`);
+		ok((await phoneOnly.locator('[data-testid^="staff-"]:visible').count()) === ctx.hotel.staff.length, "[A4] the hotel is added and no account was created");
+		await tap(phoneOnly, "header-back");
+		await seen(phoneOnly, `property-${ctx.hotel.id}`);
+
+		// [B2] both, approved
+		const both = await phone();
+		await tap(both, "bind-new-property");
+		await tap(both, "bind-signup");
+		const bothCode = await signUpForm(both, "Nina Reyes", "housekeeper");
+		await openRequest(admin, bothCode);
+		ok((await admin.locator(`${id("review-phone")}:visible`).count()) === 1 && /Nina Reyes/.test(await text(admin, "review-person")) && /Housekeeper/.test(await text(admin, "review-person")), "[B2] a combined request shows the phone and the person");
+		ok((await admin.locator('[data-testid^="review-approve"]:visible, [data-testid="review-reject"]:visible').count()) === 3 && !(await bodyHas(admin, "Approve only the person", 300)), "[B4] approving only the person is not offered");
+		await shot(admin, "access-14-review-both");
+		await tap(admin, "review-approve");
+		await seen(both, "create-pin");
+		ok(true, "approving both moves the requester to PIN creation without a refresh");
+		await shot(both, "access-15-create-pin");
+		await enterPin(both, "2468");
+		await both.locator("text=Enter the same 4 digits again.").waitFor();
+		await enterPin(both, "2469");
+		await seen(both, "create-pin-error");
+		ok((await phoneState(both)).session === null, "[C2] different PINs: asked again, nothing saved");
+		await enterPin(both, "2468");
+		await both.locator("text=Enter the same 4 digits again.").waitFor();
+		await enterPin(both, "2468");
+		await seen(both, "tab-work");
+		ok((await phoneState(both)).session.staff.name === "Nina Reyes", "the new person is signed on and lands on My work");
+		await shot(both, "access-16-signed-on");
+
+		// [B3] both, only the phone approved
+		const partly = await phone();
+		await tap(partly, "bind-new-property");
+		await tap(partly, "bind-signup");
+		await openRequest(admin, await signUpForm(partly, "Omar Diaz", "maintenance"));
+		await tap(admin, "review-approve-phone");
+		await seen(partly, "request-person-rejected");
+		ok(await bodyHas(partly, "Not approved"), "[B3] only the phone approved: the person sees Not approved");
+		await shot(partly, "access-17-person-rejected");
+		await tap(partly, "request-action-0");
+		// ... and starts again, now as a person-only request ([B1])
+		const userCode = await signUpForm(partly, "Omar Diaz", "maintenance");
+		await openRequest(admin, userCode);
+		ok((await admin.locator(`${id("review-phone")}:visible`).count()) === 0 && /Omar Diaz/.test(await text(admin, "review-person")), "[B1] signing up on a bound phone shows a new person only");
+		await tap(admin, "review-reject");
+		await seen(partly, "request-rejected");
+		ok(true, "[B5] a rejected request says Not approved");
+		await tap(partly, "request-action-0");
+		await seen(partly, "signup-form");
+		ok((await partly.locator(`${id("person-name")}:visible`).inputValue()) === "Omar Diaz", "[B5] and can start again with the details kept");
+
+		// [B14] switch hotels, then open a request
+		const elsewhere = await phone();
+		await tap(elsewhere, "bind-new-property");
+		await tap(elsewhere, "bind-phone");
+		await seen(elsewhere, "request-code");
+		await tap(admin, "admin-change-hotel");
+		await tap(admin, `choose-hotel-${ctx.other.id}`);
+		await admin.waitForFunction((name) => [...document.querySelectorAll('[data-testid="admin-hotel"]')].some((e) => e.textContent === name), ctx.other.name);
+		await admin.locator(id("hotel-sheet")).waitFor({ state: "detached" });
+		await openRequest(admin, await text(elsewhere, "request-code"));
+		ok((await text(admin, "review-hotel")) === ctx.other.name, "[B14] after switching hotels the review names the new one");
+		await tap(admin, "review-reject");
+		await seen(elsewhere, "request-rejected");
+	},
+
+	async closing(ctx) {
+		const admin = await phone();
+		await bindAsAdmin(admin, ctx.hotel.id);
+		const start = async () => {
+			const page = await phone();
+			await tap(page, "bind-new-property");
+			await tap(page, "bind-phone");
+			await seen(page, "request-code");
+			// the socket is up once the server's first state has arrived
+			await page.waitForTimeout(800);
+			return page;
+		};
+		// [B11] reload while the admin is reviewing
+		const reloaded = await start();
+		await openRequest(admin, await text(reloaded, "request-code"));
+		await reloaded.reload();
+		await seen(reloaded, "first-screen");
+		await seen(reloaded, "no-properties");
+		await admin.waitForTimeout(500);
+		await tap(admin, "review-approve");
+		await seen(admin, "review-closed");
+		ok(true, "[B11] reloading the requester's tab cancels the request at once, and approval is refused");
+		await shot(admin, "access-20-review-closed");
+		await tap(admin, "header-back");
+		await seen(admin, "admin-panel");
+		ok((await admin.locator(`${id("admin-open-review")}:visible`).count()) === 0, "and the panel no longer offers that review");
+
+		// closing the tab
+		const closed = await start();
+		const closedCode = await text(closed, "request-code");
+		await closed.close({ runBeforeUnload: true });
+		await admin.waitForTimeout(800);
+		await tap(admin, "admin-approve");
+		await seen(admin, "approve-type");
+		await fill(admin, "request-code-input", closedCode);
+		await tap(admin, "request-code-submit");
+		ok(await admin.locator("text=/no longer open|No open request/").first().waitFor({ timeout: 5000 }).then(() => true, () => false), "[B11] closing the tab voids the code");
+
+		// [B12] a short drop survives
+		const dropped = await start();
+		await dropped.context().setOffline(true);
+		await dropped.waitForTimeout(500);
+		await dropped.context().setOffline(false);
+		await dropped.waitForTimeout(1500);
+		await fill(admin, "request-code-input", await text(dropped, "request-code"));
+		await tap(admin, "request-code-submit");
+		await seen(admin, "review-request");
+		await seen(dropped, "request-reviewing");
+		await tap(admin, "review-approve");
+		await seen(dropped, "request-phone-approved");
+		ok(true, "[B12] going offline briefly does not end the request");
+
+		// leaving the screen with the back button
+		const left = await start();
+		const leftCode = await text(left, "request-code");
+		await tap(left, "header-back");
+		await seen(left, "bind-choice");
+		await admin.waitForTimeout(800);
+		await tap(admin, "admin-approve");
+		await seen(admin, "approve-type");
+		await fill(admin, "request-code-input", leftCode);
+		await tap(admin, "request-code-submit");
+		ok(await admin.locator("text=/no longer open|No open request/").first().waitFor({ timeout: 5000 }).then(() => true, () => false), "leaving the code screen cancels the request");
+		await tap(admin, "header-back");
+		await seen(admin, "admin-panel");
+
+		// [C8] approved, but the tab is reloaded before a PIN is created
+		const interrupted = await phone();
+		await tap(interrupted, "bind-new-property");
+		await tap(interrupted, "bind-signup");
+		await openRequest(admin, await signUpForm(interrupted, "Ivy Stone", "housekeeper"));
+		await tap(admin, "review-approve");
+		await seen(interrupted, "create-pin");
+		await interrupted.reload();
+		await seen(interrupted, "no-properties");
+		ok(true, "reloading on PIN creation gives a new phone on the first screen");
+		await seen(admin, "admin-panel");
+		await tap(admin, "admin-staff");
+		await admin.locator('[data-testid^="admin-staff-"]:visible', { hasText: "Ivy Stone" }).last().click();
+		await tap(admin, "issue-code");
+		await seen(admin, "issued-code");
+		const code = await text(admin, "issued-code");
+		const other = await boundPhone(ctx.hotel.id);
+		await tap(other, `property-${ctx.hotel.id}`);
+		await tap(other, "open-code");
+		await fill(other, "code-input", code);
+		await tap(other, "code-submit");
+		await seen(other, "create-pin");
+		await enterPin(other, "8080");
+		await other.locator("text=Enter the same 4 digits again.").waitFor();
+		await enterPin(other, "8080");
+		await seen(other, "tab-work");
+		ok((await phoneState(other)).session.staff.name === "Ivy Stone", "[C8] a code from the admin lets them finish");
+	},
+
+	async pins(ctx) {
+		const page = await boundPhone(ctx.hotel.id);
+		const [maya, victim] = ctx.hotel.staff.filter((s) => s.role === "housekeeper" && s.pin);
+		const supervisor = ctx.hotel.staff.find((s) => s.role === "supervisor");
+		const open = async (person) => {
+			await tap(page, `property-${ctx.hotel.id}`);
+			await tap(page, `staff-${person.id}`);
+			await tap(page, "continue-as");
+		};
+		await tap(page, `property-${ctx.hotel.id}`);
+		await tap(page, `staff-${maya.id}`);
+		await shot(page, "access-30-who-are-you");
+		await tap(page, "continue-as");
+		await seen(page, "pin-entry");
+		await enterPin(page, maya.pin.slice(0, 2));
+		await shot(page, "access-31-pin");
+		await page.keyboard.type(maya.pin.slice(2)); // a real keyboard works too
+		await seen(page, "tab-work");
+		ok((await phoneState(page)).session.staff.id === maya.id, `[C1] ${maya.name} signs on with the PIN and lands on My work`);
+		await page.evaluate(() => window.__lance.clearSession());
+		await seen(page, "first-screen");
+		await open(supervisor);
+		await enterPin(page, supervisor.pin);
+		await seen(page, "tab-work");
+		ok((await phoneState(page)).session.staff.role === "supervisor", `[C1] ${supervisor.name} signs on as supervisor`);
+		await page.evaluate(() => window.__lance.clearSession());
+		await seen(page, "first-screen");
+
+		// [C3] lock
+		await open(victim);
+		const wrong = victim.pin === "0000" ? "1111" : "0000";
+		await enterPin(page, wrong);
+		await seen(page, "pin-error");
+		ok(/4 tries left/.test(await text(page, "pin-error")), "a wrong PIN says how many tries are left");
+		await shot(page, "access-32-wrong-pin");
+		for (let i = 0; i < 4; i++) {
+			const answered = page.waitForResponse((r) => r.url().endsWith("/api/auth/pin"));
+			await enterPin(page, wrong);
+			await answered;
+			await page.waitForTimeout(150);
+		}
+		await seen(page, "pin-locked");
+		ok(true, "[C3] five wrong PINs lock the account");
+		await shot(page, "access-33-locked");
+
+		// [C4] reset code from the admin
+		const admin = await phone();
+		await bindAsAdmin(admin, ctx.hotel.id);
+		await tap(admin, "admin-staff");
+		await seen(admin, `admin-staff-${victim.id}`);
+		await shot(admin, "access-34-staff-list");
+		await tap(admin, `admin-staff-${victim.id}`);
+		await tap(admin, "issue-code");
+		await seen(admin, "issued-code");
+		await shot(admin, "access-35-reset-code");
+		const resetCode = await text(admin, "issued-code");
+		await tap(admin, "staff-code-done");
+		await tap(admin, "header-back");
+		await seen(admin, "admin-panel");
+		await tap(page, "pin-have-code");
+		await seen(page, "code-entry");
+		await fill(page, "code-input", "ABCDEFGH");
+		await tap(page, "code-submit");
+		ok(await bodyHas(page, "That code isn't recognised."), "a wrong staff code is explained");
+		await shot(page, "access-36-code-entry");
+		await fill(page, "code-input", resetCode);
+		await tap(page, "code-submit");
+		await seen(page, "create-pin");
+		await enterPin(page, "7391");
+		await page.locator("text=Enter the same 4 digits again.").waitFor();
+		await enterPin(page, "7391");
+		await seen(page, "tab-work");
+		ok((await phoneState(page)).session.staff.id === victim.id, "[C4] the reset code lets them create a new PIN, unlocks and signs on");
+
+		// [C5] the admin creates the account first
+		await page.evaluate(() => window.__lance.clearSession());
+		await seen(page, "first-screen");
+		await tap(admin, "admin-new-staff");
+		await fill(admin, "person-name", "Lena Brandt");
+		await tap(admin, "role-supervisor");
+		await shot(admin, "access-37-new-staff");
+		await tap(admin, "new-staff-submit");
+		await seen(admin, "issued-code");
+		await shot(admin, "access-38-pre-approval-code");
+		const firstCode = await text(admin, "issued-code");
+		await tap(admin, "new-staff-done");
+		await tap(page, `property-${ctx.hotel.id}`);
+		await tap(page, "open-code");
+		await fill(page, "code-input", firstCode);
+		await page.keyboard.press("Enter");
+		await seen(page, "create-pin");
+		await enterPin(page, "1357");
+		await page.locator("text=Enter the same 4 digits again.").waitFor();
+		await enterPin(page, "1357");
+		await seen(page, "tab-work");
+		ok((await phoneState(page)).session.staff.name === "Lena Brandt", "[C5] a pre-approval code is enough to create a PIN and sign on");
+
+		// [C6] the code works once
+		await page.evaluate(() => window.__lance.clearSession());
+		await seen(page, "first-screen");
+		await tap(page, `property-${ctx.hotel.id}`);
+		await tap(page, "open-code");
+		await fill(page, "code-input", firstCode);
+		await tap(page, "code-submit");
+		ok(await bodyHas(page, "That code has already been used."), "[C6] a used code is refused");
+
+		// admin login from a bound hotel starts with it selected
+		await tap(page, "header-back");
+		await tap(page, "entry-admin");
+		await adminLogin(page);
+		await seen(page, "admin-panel");
+		ok((await text(page, "admin-hotel")) === ctx.hotel.name, "admin login on a bound hotel starts with that hotel selected");
+	},
+
+	/** [B7] in software: a second browser whose fake camera films the QR code on the requester's screen. */
+	async scan(ctx) {
+		const requester = await phone({ framed: true });
+		await tap(requester, "bind-new-property");
+		await tap(requester, "bind-phone");
+		await seen(requester, "request-code");
+		await requester.waitForTimeout(500);
+		const picture = path.join(OUT_DIR, "scan-qr.png");
+		fs.mkdirSync(OUT_DIR, { recursive: true });
+		await requester.locator(id("request-qr")).screenshot({ path: picture });
+		const video = path.join(OUT_DIR, "scan-qr.mjpeg");
+		execFileSync("ffmpeg", ["-y", "-loglevel", "error", "-loop", "1", "-i", picture, "-vf", "scale=300:300,pad=640:480:(ow-iw)/2:(oh-ih)/2:color=gray", "-t", "2", "-r", "10", "-pix_fmt", "yuvj420p", video]);
+		const camera = await chromium.launch({ args: ["--use-fake-ui-for-media-stream", "--use-fake-device-for-media-stream", `--use-file-for-fake-video-capture=${video}`] });
+		try {
+			const admin = await openPhone(camera);
+			const outside = [];
+			admin.on("request", (request) => {
+				if (/^https?:/.test(request.url()) && !request.url().startsWith(BASE_URL)) outside.push(request.url());
+			});
+			await seen(admin, "first-screen");
+			await bindAsAdmin(admin, ctx.hotel.id);
+			await tap(admin, "admin-approve");
+			await seen(admin, "review-request", 20_000);
+			await seen(requester, "request-reviewing");
+			ok(true, "[B7] scanning the QR code opens the same review");
+			ok(outside.length === 0, "the scanner loads nothing from other sites", outside.join(", "));
+			await shot(admin, "access-41-scanned-review");
+			await tap(admin, "review-approve");
+			await seen(requester, "request-phone-approved");
+			await shot(requester, "access-42-approved-framed");
+			// the camera still sees the same code, which is finished now
+			await seen(admin, "admin-panel");
+			await tap(admin, "admin-approve");
+			await seen(admin, "scan-error");
+			ok(/no longer open|No open request/.test(await text(admin, "scan-error")), "[B9] scanning a finished code is explained");
+			await shot(admin, "access-43-scan-error");
+			await tap(admin, "scan-again");
+			await seen(admin, "scan-error");
+			assertNoBrowserStorage(await browserStorage(admin));
+		} finally {
+			await camera.close();
+		}
+
+		// a camera with nothing to read: the scanner stays open and typing is one tap away
+		const blank = await chromium.launch({ args: ["--use-fake-ui-for-media-stream", "--use-fake-device-for-media-stream"] });
+		try {
+			const admin = await openPhone(blank);
+			await seen(admin, "first-screen");
+			await bindAsAdmin(admin, ctx.hotel.id);
+			await tap(admin, "admin-approve");
+			await seen(admin, "approve-scan");
+			ok(await admin.waitForFunction(() => [...document.querySelectorAll("video")].some((v) => v.videoWidth > 0 && !v.paused)).then(() => true, () => false), "the camera picture is shown");
+			await shot(admin, "access-40-scanner");
+			await tap(admin, "enter-code-instead");
+			await seen(admin, "approve-type");
+			ok(true, "Enter request code instead opens the typing screen");
+		} finally {
+			await blank.close();
+		}
+	},
+
+	async reset(ctx) {
+		const signedOn = await boundPhone(ctx.hotel.id);
+		const person = ctx.hotel.staff.find((s) => s.pin);
+		await tap(signedOn, `property-${ctx.hotel.id}`);
+		await tap(signedOn, `staff-${person.id}`);
+		await tap(signedOn, "continue-as");
+		await enterPin(signedOn, person.pin);
+		await seen(signedOn, "tab-work");
+		await signedOn.waitForFunction(() => window.__lance.liveStatus() === "open");
+		const atSignOn = await boundPhone(ctx.hotel.id);
+		const requesting = await phone();
+		await tap(requesting, "bind-new-property");
+		await tap(requesting, "bind-phone");
+		await seen(requesting, "request-code");
+		await requesting.waitForTimeout(500);
+		const admin = await phone();
+		await bindAsAdmin(admin, ctx.hotel.id);
+
+		const menu = await phone();
+		await tap(menu, "open-demo-menu");
+		await seen(menu, "demo-admin");
+		const listed = await menu.locator(id("demo-menu")).innerText();
+		ok(listed.includes(info.admin.username) && ctx.hotel.staff.filter((s) => s.pin).every((s) => listed.includes(s.name) && listed.includes(s.pin)), "the demo menu lists the admin sign-in and the PINs");
+		await shot(menu, "access-50-demo-menu");
+		await tap(menu, "demo-reset");
+		await seen(menu, "demo-reset-sheet");
+		await shot(menu, "access-51-reset-sheet");
+		await tap(menu, "demo-reset-confirm");
+		await seen(menu, "first-screen", 30_000);
+		ok(true, "Reset demo returns to the first screen");
+		await shot(menu, "access-52-after-reset");
+		for (const [name, page] of [["a signed-on phone", signedOn], ["a phone showing a request code", requesting], ["a phone on the first screen", atSignOn], ["an admin's phone", admin]]) {
+			const back = await seen(page, "no-properties", 25_000).then(() => true, () => false);
+			ok(back, `after a reset ${name} returns to an empty first screen`, page.url());
+			if (!back) await shot(page, `access-59-stuck-${name.replace(/\W+/g, "-")}`);
+		}
+	},
+};
+
+(async () => {
+	browser = await launch();
+	const only = process.env.ONLY?.split(",");
+	try {
+		const reset = await resetDemo();
+		if (reset.status !== 200) throw new Error(`demo reset failed: ${JSON.stringify(reset)}`);
+		info = await (await fetch(`${BASE_URL}/api/demo/info`)).json();
+		const hotels = info.properties.map(({ property, staff }) => ({ ...property, staff }));
+		const ctx = { hotel: hotels[0], other: hotels[1] };
+		for (const [name, run] of Object.entries(groups)) {
+			if (only && !only.includes(name)) continue;
+			console.log(`\n# ${name}`);
+			try {
+				await run(ctx);
+			} catch (error) {
+				failed.push(name);
+				console.log(`FAIL ${name} stopped: ${String(error).split("\n").slice(0, 6).join("\n")}\n${String(error.stack).match(/access\.cjs:\d+/g)?.join(" < ")}`);
+				for (const [i, page] of phones.entries()) if (!page.isClosed()) await shot(page, `stopped-${name}-${i}`).catch(() => {});
+			}
+			for (const page of phones) if (!page.isClosed()) assertNoBrowserStorage(await browserStorage(page));
+			ok(true, `nothing stored in the browser (${name})`);
+			const errors = phones.flatMap((page) => page.lanceErrors);
+			ok(errors.length === 0, `no page errors (${name})`, errors.join("\n"));
+			for (const page of phones.splice(0)) if (!page.isClosed()) await page.context().close();
+			await resetDemo();
+		}
+	} finally {
+		await browser.close();
+	}
+	console.log(`\n${passed.length} passed, ${failed.length} failed${failed.length ? `: ${failed.join("; ")}` : ""}`);
+	process.exit(failed.length ? 1 : 0);
+})();

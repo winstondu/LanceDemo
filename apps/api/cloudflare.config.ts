@@ -32,6 +32,8 @@ export default defineConfig({
 			ASSETS: bindings.assets(),
 			HASH_SECRET: bindings.secret(),
 			ADMIN_CONSOLE_PASSWORD: bindings.secret(),
+			// Version id and upload time of the deployed Worker, shown in the admin console.
+			CF_VERSION: bindings.versionMetadata(),
 			// "1": load the mock hotels on the first API request when the database is empty. Tests set "0".
 			AUTO_SEED: bindings.text("1"),
 		},

@@ -231,7 +231,9 @@ export function evaluateUndo(input: UndoInput): UndoEvaluation {
       floorOfRoom: input.floorOfRoom,
     });
     const breach = findLimitBreach({ role: worker.role, limits: worker.limits, before, job, floorId: room.floorId });
-    if (breach) {
+    // An off-shift worker has no time left by definition; that is the shift, which undo does not recheck.
+    const shiftOnly = breach?.code === "LIMIT_TIME" && shiftStateAt(worker.shift, input.demoNow) !== "on";
+    if (breach && !shiftOnly) {
       return refuse(breach.code, {
         workerName: firstName(worker.name),
         current: breach.current,

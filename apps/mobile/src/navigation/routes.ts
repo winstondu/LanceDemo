@@ -46,6 +46,8 @@ export const routes = {
   work: "/work" as Href,
   messages: "/messages" as Href,
   more: "/more" as Href,
+  /** The hotel's activity feed (app-work); opened from the bell and from More. */
+  activity: "/activity" as Href,
   job: (jobId: string) => `/job/${p(jobId)}` as Href,
   /** The supervisor map (app-map). Optional `roomId` preselects a room. */
   map: "/map" as Href,
