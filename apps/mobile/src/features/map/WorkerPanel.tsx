@@ -44,6 +44,9 @@ export function barValue(bar: WorkloadBar, offShift: boolean): string {
   return `${bar.value}/${bar.max}`;
 }
 
+const barLabel = (bar: WorkloadBar, offShift: boolean, full: boolean) =>
+  `${bar.label}: ${bar.key === "time" && offShift ? "off shift" : `${bar.value} of ${bar.max}${bar.unit ? " minutes" : ""}`}${full ? ", full" : ""}`;
+
 function BarRow({ bar, offShift }: { bar: WorkloadBar; offShift: boolean }) {
   const value = barValue(bar, offShift);
   const full = bar.full && !(bar.key === "time" && offShift);
@@ -51,7 +54,7 @@ function BarRow({ bar, offShift }: { bar: WorkloadBar; offShift: boolean }) {
     <View
       testID={`map-bar-${bar.key}`}
       accessible
-      accessibilityLabel={`${bar.label}: ${bar.key === "time" && offShift ? "off shift" : `${bar.value} of ${bar.max}${bar.unit ? " minutes" : ""}`}${full ? ", full" : ""}`}
+      accessibilityLabel={barLabel(bar, offShift, full)}
       style={{ flexDirection: "row", alignItems: "center", gap: spacing.sm, height: 21 }}
     >
       <AppText variant="caption" color={colors.inkSoft} style={{ width: 66, fontWeight: "600" }}>
@@ -74,7 +77,38 @@ function BarRow({ bar, offShift }: { bar: WorkloadBar; offShift: boolean }) {
   );
 }
 
-export function WorkerPanel({ worker, board, onChange }: { worker: BoardWorker; board: BoardResponseT; onChange: () => void }) {
+/**
+ * The same bar on a short phone: half the width, the figure above the bar. Four bars then take two
+ * rows, which leaves the height for the floor plan.
+ */
+function BarCell({ bar, offShift }: { bar: WorkloadBar; offShift: boolean }) {
+  const value = barValue(bar, offShift);
+  const full = bar.full && !(bar.key === "time" && offShift);
+  return (
+    <View testID={`map-bar-${bar.key}`} accessible accessibilityLabel={barLabel(bar, offShift, full)} style={{ width: "47.5%", gap: 3 }}>
+      <View style={{ flexDirection: "row", alignItems: "center", gap: 5, height: 16 }}>
+        <AppText variant="caption" color={colors.inkSoft} numberOfLines={1} style={{ fontWeight: "600" }}>
+          {bar.label}
+        </AppText>
+        {full ? (
+          <View style={{ backgroundColor: colors.dangerBg, borderRadius: radius.sm, paddingHorizontal: 4, height: 15, justifyContent: "center" }}>
+            <AppText variant="caption" color={colors.danger} style={{ fontSize: 9.5, lineHeight: 12, fontWeight: "700" }} testID={`map-bar-${bar.key}-full`}>
+              FULL
+            </AppText>
+          </View>
+        ) : null}
+        <AppText variant="caption" color={full ? colors.danger : colors.ink} numberOfLines={1} style={{ flex: 1, textAlign: "right", fontWeight: "600" }} testID={`map-bar-${bar.key}-value`}>
+          {value}
+        </AppText>
+      </View>
+      <View style={{ flexDirection: "row" }}>
+        <ProgressBar value={bar.value} max={bar.max} height={6} color={full ? colors.danger : colors.ink} />
+      </View>
+    </View>
+  );
+}
+
+export function WorkerPanel({ worker, board, onChange, compact = false }: { worker: BoardWorker; board: BoardResponseT; onChange: () => void; /** a short phone: see MapScreen */ compact?: boolean }) {
   const activity = workerActivity(worker, board);
   const now = useNow(activity.startedAt !== null);
   const bars = workloadBars(worker.role, worker.workload, worker.limits);
@@ -114,16 +148,23 @@ export function WorkerPanel({ worker, board, onChange }: { worker: BoardWorker; 
         </View>
       </View>
 
-      {bars.map((bar) => (
-        <BarRow key={bar.key} bar={bar} offShift={offShift} />
-      ))}
+      {compact && bars.length > 1 ? (
+        <View style={{ flexDirection: "row", flexWrap: "wrap", justifyContent: "space-between", rowGap: 6 }}>
+          {bars.map((bar) => (
+            <BarCell key={bar.key} bar={bar} offShift={offShift} />
+          ))}
+        </View>
+      ) : (
+        bars.map((bar) => <BarRow key={bar.key} bar={bar} offShift={offShift} />)
+      )}
       {worker.role === "maintenance" ? (
         <AppText variant="caption">Room, checkout and floor limits apply to housekeepers only.</AppText>
       ) : null}
 
       <View style={{ flexDirection: "row", alignItems: "center", gap: 6, height: 24 }} testID="map-worker-next" accessible accessibilityLabel={next.length > 0 ? `Next rooms: ${next.join(", ")}` : "Nothing queued"}>
         <AppText variant="caption" color={colors.inkSoft} style={{ fontWeight: "600" }}>
-          Next
+          {/* a short phone has no "Cleans for Dana" label on the map; this row says which jobs the taps give */}
+          {compact ? (worker.role === "maintenance" ? "Work orders next" : "Cleans next") : "Next"}
         </AppText>
         {shown.length === 0 ? <AppText variant="caption">Nothing queued</AppText> : null}
         {shown.map((number) => (

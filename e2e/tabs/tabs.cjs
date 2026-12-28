@@ -939,7 +939,42 @@ const groups = {
 		await map.setViewportSize({ width: 360, height: 640 });
 		await map.waitForTimeout(600);
 		ok((await state()) === "true / true / Priya Patel" && (await tabsInSight(360)), "narrowing it again keeps them too, with all floor tabs in sight", await state());
+		// On the smallest phone the plan must stay readable while a message has its line under the map:
+		// at the whole-floor view it uses most of the width, and the worker's bars stay in sight.
+		const planShare = async () => (await map.locator(`${id("map-viewport")} svg`).first().boundingBox()).width / 360;
+		const numberHeight = async () => (await box("map-room-207")).height;
+		const barsInSight = async () => (await box("map-bar-floors")).y + (await box("map-bar-floors")).height <= 640.5 && (await box("map-worker-next")).y + (await box("map-worker-next")).height <= 640.5;
+		const readable = async (when) => {
+			const [share, label] = [await planShare(), await numberHeight()];
+			ok(share >= 0.7 && label >= 30, `360 × 640, ${when}: the plan uses most of the width`, `${Math.round(share * 100)}% of the width, room label ${Math.round(label)} px tall`);
+		};
+		await readable("Assign with its hint line");
+		ok(await barsInSight(), "360 × 640: the worker's four bars and next rooms are all in sight");
+		await tapRoom(map, "210");
+		await seen(map, "map-cant-assign");
+		await map.waitForTimeout(500);
+		await readable("Can't assign showing");
+		ok((await below("map-cant-assign")) && (await barsInSight()), "360 × 640: Can't assign is under the map and the bars are still in sight");
 		await shot(map, "10c-map-small-phone");
+		await tapRoom(map, "207");
+		await seen(map, "banner");
+		await map.waitForTimeout(600);
+		await readable("a two-line message with Undo showing");
+		ok(await below("banner"), "360 × 640: the message with Undo is under the map");
+		await shot(map, "10e-map-small-phone-undo");
+		await tap(map, "map-tool-select");
+		await map.waitForTimeout(500);
+		if (await here(map, "banner")) {
+			await readable("Select with a message showing");
+			ok((await box("map-panel")).height >= 150, "360 × 640: the panel under the message keeps a usable height", `${(await box("map-panel")).height}`);
+		}
+		await shot(map, "10d-map-small-phone-select");
+		for (const [w, h] of [[375, 667], [412, 732]]) {
+			await map.setViewportSize({ width: w, height: h });
+			await map.waitForTimeout(600);
+			const share = (await map.locator(`${id("map-viewport")} svg`).first().boundingBox()).width / w;
+			ok(share >= 0.7 && (await tabsInSight(w)), `${w} × ${h}: the plan uses most of the width`, `${Math.round(share * 100)}%`);
+		}
 	},
 };
 

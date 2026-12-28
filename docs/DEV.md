@@ -74,6 +74,8 @@ Start it in the background, remember the PID, and stop it when you are done (`ki
 
 - Use `http://127.0.0.1:<port>` in Playwright, not `localhost`: the dev server listens on IPv4 only and Chromium may try IPv6 first. `lance-admin.localhost` works in Chromium.
 - The admin console without DNS tricks: `curl -H "X-Lance-Host: admin" http://127.0.0.1:8787/` (the header is honoured only for localhost requests).
+- The admin console links to the app of the stack it was opened on: a local console (`lance-admin.localhost:<port>`) links to `http://127.0.0.1:<port>`, the deployed one to https://lance.winstondu.com (`appUrlFor` in `apps/api/src/admin/index.ts`).
+- Phones shorter than 760 px get a compact map (`compact` in `apps/mobile/src/features/map/MapScreen.tsx`): map buttons down the side, the worker's bars two to a row, and the panel gives a message its line before the map does. The `tabs` suite checks it at 360 × 640.
 - Do not edit `apps/api/.dev.vars` per stack; it is shared by every local stack. Per-stack settings go in the `LANCE_*` variables.
 - Local secrets are `HASH_SECRET=local-dev-hash-secret-not-for-production` and `ADMIN_CONSOLE_PASSWORD=winstonlance`. Hashes made locally do not verify in production and vice versa, which is fine: each database is seeded where it runs.
 - Schema changes: edit `apps/api/src/db/schema.ts`, then `npm run db:generate -w @lance/api` to add a migration under `apps/api/migrations/`. `npm run dev` and `npm run deploy` apply migrations; tests apply them in `test/setup.ts`. The schema is foundation-owned, so say so in your report if you had to.

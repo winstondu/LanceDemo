@@ -94,6 +94,15 @@ describe("status and views", () => {
 		expect(Object.keys(json.counts).sort()).toEqual([...TABLES_DELETE_ORDER].sort());
 		socket.close();
 	});
+
+	it("links to the app of its own stack: a local console never points at production", async () => {
+		const appUrl = async (origin: string, headers: Record<string, string> = {}) =>
+			(await call("GET", "/api/status", { origin, headers: { "X-Admin-Password": "winstonlance", ...headers } })).json.appUrl;
+		expect(await appUrl("http://lance-admin.localhost:8925")).toBe("http://127.0.0.1:8925");
+		expect(await appUrl("http://127.0.0.1:8787", { "X-Lance-Host": "admin" })).toBe("http://127.0.0.1:8787");
+		expect(await appUrl("http://localhost:8787", { "X-Lance-Host": "admin" })).toBe("http://127.0.0.1:8787");
+		expect(await appUrl("https://lance-admin.winstondu.com")).toBe("https://lance.winstondu.com");
+	});
 	it("shows the credentials and notices when they no longer match", async () => {
 		vi.spyOn(seed, "demoSignIns").mockImplementation(fixtureSignIns);
 		const signIns = (await admin("GET", "/api/signins")).json;

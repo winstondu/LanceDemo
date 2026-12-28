@@ -26,7 +26,7 @@ import { AppText, BannerSlot, ErrorState, IconButton, Loading, ProgressBar, Scre
 import { CantAssignPopup } from "./CantAssignPopup";
 import { prefetchFloorPlans, useFloorPlan, useMapBoard } from "./data";
 import { FindWorkerSheet } from "./FindWorkerSheet";
-import { FloorPlanView, MapButton } from "./FloorPlanView";
+import { compactMapHeight, FloorPlanView, MapButton } from "./FloorPlanView";
 import { MapKey } from "./MapKey";
 import { CrewPanel, RoomPanel } from "./RoomPanel";
 import { lensFor, toRoomView, type RoomView } from "./roomView";
@@ -58,6 +58,11 @@ export default function MapScreen() {
   return <MapContent board={board.data} propertyId={propertyId} canAssign={staff.staff.role === "supervisor"} onBack={back} />;
 }
 
+/** Phones shorter than this get the compact map layout. An iPhone 14 (844) and its like do not need it. */
+const COMPACT_BELOW = 760;
+/** The least a panel is squeezed to: the worker with all four bars, or a room's heading and first job. */
+const COMPACT_PANEL_MIN = 158;
+
 function MapContent({ board, propertyId, canAssign, onBack }: { board: BoardResponseT; propertyId: string; canAssign: boolean; onBack: () => void }) {
   const router = useRouter();
   const insets = useSafeAreaInsets();
@@ -78,6 +83,7 @@ function MapContent({ board, propertyId, canAssign, onBack }: { board: BoardResp
 
   const assignment = useAssignment(propertyId, board);
   const plan = useFloorPlan(floorId);
+  const lastPlanSize = useRef<{ width: number; height: number } | null>(null);
   useEffect(() => prefetchFloorPlans(floors.map((f) => f.id)), [floors]);
   // A floor that no longer exists (after a reset): fall back to the first one.
   useEffect(() => {
@@ -151,7 +157,17 @@ function MapContent({ board, propertyId, canAssign, onBack }: { board: BoardResp
   const refusal = assigning ? assignment.refused : null;
   const t = board.totals;
   const onShift = board.workers.filter((w) => w.role !== "supervisor" && w.shiftState === "on").length;
-  const panelHeight = 204;
+  // A short phone (a 360 × 640 Android, an iPhone SE, a tall phone with the browser's bars showing).
+  // The plan is wider than the room left for it, so everything around the map gives way: the map
+  // buttons go down its side, the worker panel packs its bars two to a row, and a message takes its
+  // line from the scrolling panel under it before it takes any from the map.
+  const compact = frame.height < COMPACT_BELOW;
+  const panelHeight = compact && assigning ? COMPACT_PANEL_MIN : 204;
+  // The map asks for the height at which the plan fills the width, and the panel gives up its own
+  // height first (it scrolls) when a message needs a line.
+  // (while another floor's plan loads, the last one's height stands, so the panel does not jump)
+  if (plan.data) lastPlanSize.current = { width: plan.data.plan.width, height: plan.data.plan.height };
+  const mapHeight = compact && lastPlanSize.current ? compactMapHeight(lastPlanSize.current.width, lastPlanSize.current.height, frame.width) : null;
 
   return (
     <Screen testID="map-screen" padded={false}>
@@ -220,7 +236,7 @@ function MapContent({ board, propertyId, canAssign, onBack }: { board: BoardResp
       />
 
       {/* the floor plan */}
-      <View style={{ flex: 1 }}>
+      <View style={mapHeight === null ? { flex: 1 } : { flexGrow: 1, flexShrink: 1, flexBasis: mapHeight }}>
         {plan.data ? (
           <FloorPlanView
             key={plan.data.plan.id}
@@ -232,6 +248,7 @@ function MapContent({ board, propertyId, canAssign, onBack }: { board: BoardResp
             dimIdle={lens === "work_order"}
             pending={assignment.pending}
             onTapRoom={onTapRoom}
+            compact={compact}
           >
             <MapButton icon="help" label={keyOpen ? "Hide the key" : "Show the key"} testID="map-key-toggle" active={keyOpen} onPress={() => setKeyOpen((open) => !open)} />
           </FloorPlanView>
@@ -240,8 +257,9 @@ function MapContent({ board, propertyId, canAssign, onBack }: { board: BoardResp
         ) : (
           <Loading label="Loading the floor plan" />
         )}
-        {keyOpen ? <MapKey /> : null}
-        {assigning ? (
+        {keyOpen ? <MapKey compact={compact} /> : null}
+        {/* on a short phone the plan needs this corner; the worker panel says it instead ("Cleans next") */}
+        {assigning && !compact ? (
           <View pointerEvents="none" style={{ position: "absolute", top: spacing.sm + 5, left: spacing.sm }}>
             <View style={{ backgroundColor: colors.ink, borderRadius: radius.pill, paddingHorizontal: spacing.md, height: 26, justifyContent: "center", opacity: 0.92 }} testID="map-assign-hint">
               <AppText variant="caption" color="#FFFFFF" style={{ fontWeight: "600" }}>
@@ -251,7 +269,7 @@ function MapContent({ board, propertyId, canAssign, onBack }: { board: BoardResp
           </View>
         ) : null}
         {liveStatus === "reconnecting" ? (
-          <View pointerEvents="none" style={{ position: "absolute", top: spacing.sm + 36, left: spacing.sm }} testID="map-reconnecting">
+          <View pointerEvents="none" style={{ position: "absolute", top: compact ? spacing.sm : spacing.sm + 36, left: spacing.sm }} testID="map-reconnecting">
             <View style={{ backgroundColor: colors.warningBg, borderRadius: radius.pill, paddingHorizontal: spacing.md, height: 26, justifyContent: "center" }}>
               <AppText variant="caption" color={colors.warning} style={{ fontWeight: "600" }}>
                 Reconnecting…
@@ -285,9 +303,9 @@ function MapContent({ board, propertyId, canAssign, onBack }: { board: BoardResp
       </View>
 
       {/* status panel: room or worker */}
-      <View style={{ height: panelHeight + insets.bottom, paddingBottom: insets.bottom, borderTopWidth: 1, borderTopColor: colors.line, backgroundColor: colors.surface }} testID="map-panel">
+      <View style={{ height: panelHeight + insets.bottom, flexShrink: compact ? 1000 : 0, minHeight: Math.min(panelHeight, COMPACT_PANEL_MIN) + insets.bottom, paddingBottom: insets.bottom, borderTopWidth: 1, borderTopColor: colors.line, backgroundColor: colors.surface }} testID="map-panel">
         {assigning ? (
-          <WorkerPanel worker={worker} board={board} onChange={() => setFinderOpen(true)} />
+          <WorkerPanel worker={worker} board={board} compact={compact} onChange={() => setFinderOpen(true)} />
         ) : selectedRoom && tool === "select" ? (
           <RoomPanel room={selectedRoom} workersById={workersById} onOpenJob={(jobId) => router.push(routes.job(jobId))} onClose={() => setSelectedRoomId(null)} />
         ) : (

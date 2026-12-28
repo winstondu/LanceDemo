@@ -59,9 +59,23 @@ adminApp.use("/api/*", async (c, next) => {
 	return next();
 });
 
+/**
+ * Where the app that belongs to this console is. The console and the app are one Worker, so a
+ * console opened on a local stack (lance-admin.localhost:8787, or 127.0.0.1 with X-Lance-Host)
+ * must link to the app of that same stack, never to production, whose data its visitor would
+ * otherwise change by mistake. The local app is addressed as 127.0.0.1: the dev server listens on
+ * IPv4 only (docs/DEV.md).
+ */
+export function appUrlFor(requestUrl: string): string {
+	const url = new URL(requestUrl);
+	const hostname = url.hostname.toLowerCase();
+	const local = hostname === "localhost" || hostname === "127.0.0.1" || hostname.endsWith(".localhost");
+	return local ? `${url.protocol}//127.0.0.1${url.port ? `:${url.port}` : ""}` : `https://${APP_HOST}`;
+}
+
 // ───────────── reads ─────────────
 
-adminApp.get("/api/status", async (c) => c.json({ ...(await loadStatus()), appUrl: `https://${APP_HOST}` }));
+adminApp.get("/api/status", async (c) => c.json({ ...(await loadStatus()), appUrl: appUrlFor(c.req.url) }));
 adminApp.get("/api/signins", async (c) => c.json(await loadSignIns()));
 /** Verifies the admin password and every seeded PIN against the stored hashes (about 20 ms of CPU each). */
 adminApp.get("/api/signins/check", async (c) => c.json(await checkSignIns()));

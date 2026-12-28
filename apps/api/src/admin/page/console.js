@@ -190,7 +190,7 @@ const STATES = { locked: "Locked", missing: "Removed", no_pin: "No PIN yet", act
 function renderSignIns() {
 	const { admin, hotels } = signIns;
 	const adminState = pinCheck === null ? "" : pinCheck.failed ? "Could not be checked" : pinCheck.adminMatches ? "Works" : "Does not match the database. Reset the whole demo to fix it.";
-	const appUrl = $("app-link").href;
+	const appUrl = status.appUrl;
 	const credentials = h(
 		"dl",
 		{ class: "credentials" },

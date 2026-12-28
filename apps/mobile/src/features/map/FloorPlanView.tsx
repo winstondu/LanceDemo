@@ -34,15 +34,22 @@ import { labelBox, PlanDrawing, planMetrics, type PlanDrawingProps } from "./Pla
 export interface FloorPlanViewProps extends Omit<PlanDrawingProps, "metrics"> {
   /** A tap landed on this room, or on no room (null). */
   onTapRoom: (roomId: string | null) => void;
-  /** Extra controls stacked above the zoom buttons (e.g. the key). */
+  /** Extra controls placed before the zoom buttons (e.g. the key). */
   children?: React.ReactNode;
+  /**
+   * A short phone: the map is wider than it is tall, so the buttons go down the right-hand side
+   * and the whole-floor view keeps clear of that column instead of losing a row of height.
+   */
+  compact?: boolean;
 }
 
 const FIT_PADDING = 10;
-/** The whole-floor view stays clear of the row of buttons at the top of the map. */
+/** The whole-floor view stays clear of the buttons: a row at the top of the map, or a column on its right. */
 const CONTROLS_HEIGHT = 46;
+const CONTROLS_WIDTH = 46;
 
-function wholeFloor(planWidth: number, planHeight: number, viewWidth: number, viewHeight: number): ViewTransform {
+function wholeFloor(planWidth: number, planHeight: number, viewWidth: number, viewHeight: number, column: boolean): ViewTransform {
+  if (column) return fitTransform(planWidth, planHeight, viewWidth - CONTROLS_WIDTH, viewHeight, FIT_PADDING);
   const inset = viewHeight > 3 * CONTROLS_HEIGHT ? CONTROLS_HEIGHT : 0;
   const t = fitTransform(planWidth, planHeight, viewWidth, viewHeight - inset, FIT_PADDING);
   return { ...t, ty: t.ty + inset };
@@ -50,7 +57,12 @@ function wholeFloor(planWidth: number, planHeight: number, viewWidth: number, vi
 const BUTTON_ZOOM = 1.5;
 const TIMING = { duration: 180, easing: Easing.out(Easing.cubic) };
 
-export function FloorPlanView({ onTapRoom, children, ...drawing }: FloorPlanViewProps) {
+/** The height at which the compact whole-floor view fills the width: more than this gains the plan nothing. */
+export function compactMapHeight(planWidth: number, planHeight: number, viewWidth: number): number {
+  return Math.ceil(((viewWidth - CONTROLS_WIDTH - 2 * FIT_PADDING) * planHeight) / planWidth) + 2 * FIT_PADDING;
+}
+
+export function FloorPlanView({ onTapRoom, children, compact = false, ...drawing }: FloorPlanViewProps) {
   const { plan, views } = drawing;
   const metrics = useMemo(() => planMetrics(plan), [plan]);
   const [size, setSize] = useState<{ width: number; height: number } | null>(null);
@@ -86,19 +98,19 @@ export function FloorPlanView({ onTapRoom, children, ...drawing }: FloorPlanView
     (animate = false) => {
       if (!size) return;
       fitted.current = true;
-      apply(wholeFloor(plan.width, plan.height, size.width, size.height), animate);
+      apply(wholeFloor(plan.width, plan.height, size.width, size.height, compact), animate);
     },
-    [size, plan, apply],
+    [size, plan, apply, compact],
   );
 
   useEffect(() => {
     if (!size) return;
-    const whole = wholeFloor(plan.width, plan.height, size.width, size.height);
+    const whole = wholeFloor(plan.width, plan.height, size.width, size.height, compact);
     // zoom in until a room number is about 30 px tall, and at least 2.5× the whole-floor view
     limits.current = { min: whole.scale, max: Math.max(whole.scale * 2.5, 30 / metrics.font) };
     if (fitted.current) apply(whole);
     else apply({ ...transform.current, scale: Math.max(whole.scale, Math.min(limits.current.max, transform.current.scale)) });
-  }, [size, plan, metrics, apply]);
+  }, [size, plan, metrics, apply, compact]);
 
   const zoomBy = useCallback(
     (factor: number, focus?: Point, animate = false) => {
@@ -238,7 +250,7 @@ export function FloorPlanView({ onTapRoom, children, ...drawing }: FloorPlanView
         </View>
       </GestureDetector>
 
-      <View style={styles.controls} pointerEvents="box-none">
+      <View style={[styles.controls, compact ? styles.controlsColumn : null]} pointerEvents="box-none">
         {children}
         <MapButton icon="add" label="Zoom in" testID="map-zoom-in" disabled={atMax} onPress={() => zoomBy(BUTTON_ZOOM, undefined, true)} />
         <MapButton icon="remove" label="Zoom out" testID="map-zoom-out" disabled={atMin} onPress={() => zoomBy(1 / BUTTON_ZOOM, undefined, true)} />
@@ -286,5 +298,6 @@ const styles = StyleSheet.create({
   viewport: { flex: 1, overflow: "hidden", ...(Platform.OS === "web" ? ({ touchAction: "none", userSelect: "none", cursor: "grab" } as object) : null) },
   roomTarget: { pointerEvents: "none" },
   controls: { position: "absolute", right: spacing.sm, top: spacing.sm, gap: 6, flexDirection: "row", alignItems: "center" },
+  controlsColumn: { flexDirection: "column", right: 5, top: 6, gap: 5 },
   button: { width: 36, height: 36, borderRadius: 18, backgroundColor: colors.surface, alignItems: "center", justifyContent: "center", borderWidth: 1, borderColor: colors.line },
 });

@@ -59,6 +59,12 @@ async function api(method, route, { installation, token, body } = {}) {
 	assert.equal(await id("admin-username").textContent(), "winston@lance.live");
 	assert.equal(await id("admin-password").textContent(), "lance");
 	step("the right password opens the console: backend working, app admin sign-in shown");
+	// Both links to the app go to the app of this same stack (a local console must not send anyone to production).
+	const appLinks = await page.$$eval('#app-link, [data-testid="signins"] dl.credentials a', (links) => links.map((a) => a.href.replace(/\/$/, "")));
+	assert.deepEqual(appLinks, [APP_URL, APP_URL]);
+	const appHealth = await (await fetch(`${appLinks[0]}/api/health`)).json();
+	assert.equal(appHealth.ok, true);
+	step(`"Open the app" and the App row link to this stack's app (${APP_URL})`);
 	await shot("2-console", true);
 
 	for (const tab of await page.locator("#tabs button").evaluateAll((all) => all.map((b) => b.dataset.tab))) {

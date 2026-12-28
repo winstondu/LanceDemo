@@ -23,9 +23,10 @@ const icon = (children: React.ReactNode) => (
   </Svg>
 );
 
-export function MapKey() {
+/** `compact`: the map buttons are in a column on the right (a short phone), so the key sits beside them, not under them. */
+export function MapKey({ compact = false }: { compact?: boolean }) {
   return (
-    <View testID="map-key" accessibilityLabel="Key to the map" style={[{ position: "absolute", left: spacing.md, right: spacing.md, top: 52, backgroundColor: colors.surface, borderRadius: radius.md, borderWidth: 1, borderColor: colors.line, padding: spacing.sm + 2 }, shadow]}>
+    <View testID="map-key" accessibilityLabel="Key to the map" style={[{ position: "absolute", left: compact ? spacing.sm : spacing.md, right: compact ? 50 : spacing.md, top: compact ? 6 : 52, backgroundColor: colors.surface, borderRadius: radius.md, borderWidth: 1, borderColor: colors.line, padding: spacing.sm + 2 }, shadow]}>
       <View style={{ flexDirection: "row", flexWrap: "wrap" }}>
         {STATUS_CODE_ORDER.map((code) => {
           const c = statusColors(code);
