@@ -134,7 +134,11 @@ export async function api<N extends EndpointName>(name: N, ...rest: Args<N>): Pr
 
   if (!response.ok) {
     const parsed = ApiErrorBodySchema.safeParse(json);
-    if (!parsed.success) throw new ApiClientError("BAD_RESPONSE", response.status, `Unexpected response (HTTP ${response.status}).`);
+    if (!parsed.success) {
+      // Not our API's answer: a gateway or platform error page in front of the Worker.
+      const message = response.status >= 500 ? "The server is busy. Try again in a moment." : `Unexpected response (HTTP ${response.status}).`;
+      throw new ApiClientError("BAD_RESPONSE", response.status, message);
+    }
     const { code, message, values } = parsed.data.error;
     // The server no longer knows this phone (demo reset) or this session (expired, signed out elsewhere).
     if (code === "INSTALLATION_REQUIRED") resetPhone();

@@ -155,6 +155,7 @@ npm run deploy
 - Secrets stay on the Worker between deploys. To set them again: `npm run deploy -- --secrets-file=/path/to/file.env` (lines `HASH_SECRET=…` and `ADMIN_CONSOLE_PASSWORD=…`), or `echo "$VALUE" | npx cf workers secrets update HASH_SECRET --worker lance-demo --type secret_text`. **Changing `HASH_SECRET` invalidates every stored hash**; run a full reset from the admin console afterwards. Never commit or print it.
 - Remote migrations by hand: `npx cf d1 migrations apply bb6dac91-d9a9-4027-bf6c-19e4f90cc006` in `apps/api`. Add `--local --persist-to <dir>` for a local database.
 - Other Workers and D1 databases in the account belong to other projects. Do not touch them.
+- **The account is on the Free plan, and D1 allows 100,000 row writes a day across the whole account** (the count restarts at midnight UTC). A full demo reset rewrites every seeded row (about 440 rows, plus their index entries and the deletes), and the resetting browser suites reset before every group. On 2026-12-28 the test runs against production wrote 125,000 rows in a day; from then until midnight UTC binds, resets and most other writes answered HTTP 500 `D1_ERROR: Your account has exceeded D1's free tier daily row write limit`, for every database in the account. Run the resetting suites against production sparingly (one full run a day is safe; `npx cf d1 insights databases` shows the last 24 hours), and do load or repetition tests on a local stack.
 - The API token is in `CLOUDFLARE_API_TOKEN`. Never print or commit it.
 
 ## PBKDF2 measurements
@@ -172,9 +173,11 @@ TECH_PLAN.md worried that password hashing would not fit the Free plan's 10 ms o
 
 The Worker's own clock only advances on I/O, so the in-Worker `ms` field is not meaningful; the totals above are client-side.
 
-**Chosen:** 100,000 iterations, 16-byte salt, 256-bit output, derived **in the Worker isolate** (`PBKDF2.inDurableObject = false` in `apps/api/src/lib/crypto.ts`). A single sign-on costs about 20 ms of CPU and requests with a full second of CPU were not limited on this account, so the detour through a Durable Object (3–4 times slower end to end) is not needed. Whether the account is on the Free or the Paid plan could not be read with this API token; the measurements are what the decision rests on.
+**First choice, which was wrong:** deriving in the Worker isolate, because the probe above never failed. Real sign-ins did: an independent test on 2026-12-28 got HTTP 503 with Cloudflare error 1102 (Worker exceeded resource limits) on 5 of 12 admin logins spaced 5 s apart, on 15 of 15 spaced 0.2 s apart, on every second wrong-password login, and on some demo resets (16 derivations in one request). The probe is a bare GET; why the platform let it through and not a sign-in was not established, so do not trust the probe as proof that in-Worker hashing is safe.
 
-**If sign-ons ever fail with error 1102 (CPU limit):** set `PBKDF2.inDurableObject` to `true` and deploy. Hashing then runs in PropertyDO instances named `__hasher_0…3` through `LanceDurableObject.pbkdf2Hex`, which is already in place and was measured above. Stored hashes stay valid, because the format records its own iteration count and the derivation is identical.
+**Chosen:** 100,000 iterations, 16-byte salt, 256-bit output, derived **inside a Durable Object** (`PBKDF2.inDurableObject = true` in `apps/api/src/lib/crypto.ts`). Hashing runs in PropertyDO instances named `__hasher_0…3` through `LanceDurableObject.pbkdf2Hex`; the Worker request only waits, which costs it no CPU. A sign-in takes about 60 ms longer. The seed hashes its 15 PINs in parallel over the four objects. After this change the same script that failed (admin login and PIN sign-on, 0.2 s and 5 s apart, wrong passwords, 16 full resets in a row) got no 1102 at all. Stored hashes are unaffected: the format records its iteration count and the derivation is identical in both places.
+
+The local check for it is the `cpu` group of the tabs suite (`ONLY=cpu node e2e/tabs/tabs.cjs`); it only means something against production, because the local runtime has no CPU limit.
 
 The probe: `curl -H "X-Admin-Password: winstonlance" "https://lance.winstondu.com/api/health/pbkdf2?iterations=100000&where=worker&runs=10"` (`where=do` for the Durable Object).
 

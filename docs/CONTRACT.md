@@ -98,7 +98,7 @@ Accessors after the guard: `installationOf(c)`, `sessionOf(c)`, `staffOf(c, role
 | request code, staff code | `randomCode()`, shown as `formatCode()` → `K7M2-9QXP` | `codeHash(code)` (normalises case, spaces, dashes first) |
 | admin password, PIN | typed by a person | `hashSecret(plain)`, checked with `verifySecret(plain, stored)`: PBKDF2-HMAC-SHA-256, 100,000 iterations, 16-byte salt, `HASH_SECRET` mixed in |
 
-`hashSecret` costs about 20 ms of CPU. Hash a batch sequentially. The seeded admin password and PINs go through the same function.
+`hashSecret` and `verifySecret` cost about 20 ms of CPU, which is more than a Worker request may use on this account, so they run inside a Durable Object (`PBKDF2.inDurableObject` in `apps/api/src/lib/crypto.ts`; about 60 ms per call including the round trip). Never call the raw `pbkdf2` from a route. A batch may be hashed in parallel. The seeded admin password and PINs go through the same function.
 
 ## 5. Errors
 

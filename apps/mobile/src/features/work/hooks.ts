@@ -1,6 +1,6 @@
 import type { AvatarColor, JobActionResponseT, JobDetailResponseT, MyJobsResponseT } from "@lance/shared";
-import { useMutation, useQuery, type UseQueryResult } from "@tanstack/react-query";
-import { useCallback, useEffect, useState } from "react";
+import { useMutation, useQuery, type MutateOptions, type UseMutationResult, type UseQueryResult } from "@tanstack/react-query";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { api, describeError, isApiError } from "@/api/client";
 import { queryClient, queryKeys } from "@/api/queries";
 import { useStaffSession } from "@/state/phone";
@@ -42,6 +42,31 @@ export function usePersonLookup(): (staffId: string) => { initials: string; avat
 
 export type JobAction = "start" | "complete" | "stop";
 
+/**
+ * A mutation whose `mutate` does nothing while an earlier call is still on its way. A button's
+ * `disabled` only changes on the next render, so the second tap of a double tap would otherwise
+ * send the request again and be refused ("This changed on another phone").
+ */
+function useOneAtATime<Data, Variables>(mutation: UseMutationResult<Data, Error, Variables>): UseMutationResult<Data, Error, Variables> {
+  const busy = useRef(false);
+  const { mutate } = mutation;
+  const guarded = useCallback(
+    (variables: Variables, options?: MutateOptions<Data, Error, Variables>) => {
+      if (busy.current) return;
+      busy.current = true;
+      mutate(variables, {
+        ...options,
+        onSettled: (...args) => {
+          busy.current = false;
+          options?.onSettled?.(...args);
+        },
+      });
+    },
+    [mutate],
+  );
+  return { ...mutation, mutate: guarded } as UseMutationResult<Data, Error, Variables>;
+}
+
 function refreshJob(jobId: string, propertyId: string): void {
   void queryClient.invalidateQueries({ queryKey: queryKeys.job(jobId) });
   void queryClient.invalidateQueries({ queryKey: queryKeys.myJobs });
@@ -51,7 +76,7 @@ function refreshJob(jobId: string, propertyId: string): void {
 /** Start, complete or stop a job, put the answer into the cached lists at once, then refetch them. */
 export function useJobAction(jobId: string) {
   const { property } = useStaffSession();
-  return useMutation({
+  const mutation = useMutation({
     mutationFn: (action: JobAction): Promise<JobActionResponseT> => {
       const args = { params: { id: jobId } };
       return action === "start" ? api("startJob", args) : action === "complete" ? api("completeJob", args) : api("stopJob", args);
@@ -66,11 +91,12 @@ export function useJobAction(jobId: string) {
     // A refusal means this screen was out of date: show the reason and load the truth.
     onError: () => refreshJob(jobId, property.id),
   });
+  return useOneAtATime(mutation);
 }
 
 export function useAddNote(jobId: string) {
   const { property } = useStaffSession();
-  return useMutation({
+  const mutation = useMutation({
     mutationFn: (body: string) => api("addNote", { params: { id: jobId }, body: { body } }),
     onSuccess: async ({ job }) => {
       await queryClient.cancelQueries({ queryKey: queryKeys.job(jobId) });
@@ -78,6 +104,7 @@ export function useAddNote(jobId: string) {
       refreshJob(jobId, property.id);
     },
   });
+  return useOneAtATime(mutation);
 }
 
 export function describeWorkError(error: unknown): string {

@@ -6,7 +6,7 @@
  *   LANCE_URL=http://127.0.0.1:8920 LANCE_ADMIN_URL=http://lance-admin.localhost:8920 node e2e/tabs/tabs.cjs
  *   LANCE_URL=https://lance.winstondu.com LANCE_ADMIN_URL=https://lance-admin.winstondu.com node e2e/tabs/tabs.cjs
  *
- *   ONLY=story,map       some groups: story, access, map, assign, work, double, live, storage, admin, reset, look
+ *   ONLY=story,map       some groups: story, access, map, assign, work, double, live, storage, admin, reset, cpu, look
  *   LANCE_SHOTS_DIR=dir  where the pictures go (default: LANCE_E2E_OUT or e2e/out)
  *
  * It RESETS THE DEMO before every group and at the end. IDs in brackets are rows of
@@ -58,9 +58,18 @@ let info;
 let tabs = [];
 let slowestLogout = 0;
 
+/** Resets the target. A 503 (the Worker's CPU limit) is retried a few times so the run can go on, but counts as an I6 failure. */
+const refusedResets = [];
 async function resetDemo(scope = "all") {
-	const res = await fetch(`${BASE_URL}/api/demo/reset`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ scope }) });
-	if (!res.ok) throw new Error(`Reset failed: ${res.status} ${await res.text()}`);
+	for (let attempt = 1; ; attempt++) {
+		const res = await fetch(`${BASE_URL}/api/demo/reset`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ scope }) });
+		if (res.ok) return;
+		const body = await res.text();
+		const reason = body.match(/<title>([^<|]*)/)?.[1].trim() ?? body.slice(0, 200);
+		if (res.status !== 503 || attempt === 5) throw new Error(`Reset failed: ${res.status} ${reason}`);
+		refusedResets.push(`HTTP 503 ${reason}`);
+		await new Promise((r) => setTimeout(r, 5000));
+	}
 }
 async function shot(page, name, fullPage = false) {
 	fs.mkdirSync(SHOTS, { recursive: true });
@@ -866,6 +875,44 @@ const groups = {
 		ok((await assignee(await (async () => (await floor(fresh, 2), fresh))(), "210")) === "unassigned", "[I4] the seed data is back");
 	},
 
+	/** I6: sign-ins hash a password or PIN; at a person's pace none may hit the Worker's CPU limit (error 1102). */
+	async cpu() {
+		const gap = Number(process.env.LANCE_SIGNIN_GAP_MS ?? 5000);
+		const tries = Number(process.env.LANCE_SIGNIN_TRIES ?? 10);
+		const failures = { admin: [], pin: [] };
+		let pictured = false;
+		const attempt = async (page, kind, route, press, arrived) => {
+			const answer = page.waitForResponse((r) => r.url().endsWith(route));
+			await press();
+			const status = (await answer).status();
+			if (status === 200) return seen(page, arrived);
+			await page.waitForTimeout(600);
+			const words = (await page.locator(`${id("inline-error")}, ${id("error-message")}, ${id("pin-error")}`).allInnerTexts()).join(" ");
+			failures[kind].push(`HTTP ${status} "${words}"`);
+			if (!pictured) await shot(page, "17-sign-in-cpu-limit");
+			pictured = true;
+		};
+		for (let i = 0; i < tries; i++) {
+			const page = await tab();
+			await tap(page, "bind-new-property");
+			await tap(page, "bind-admin");
+			await attempt(page, "admin", "/api/auth/admin", () => adminLogin(page), "admin-choose-hotel");
+			await page.waitForTimeout(gap);
+			if (await here(page, "admin-choose-hotel")) {
+				await tap(page, `choose-hotel-${HOTEL}`);
+				await seen(page, "admin-panel");
+				await tap(page, "admin-logout");
+				await seen(page, `property-${HOTEL}`, 30_000);
+				await choosePerson(page, "Jordan");
+				await attempt(page, "pin", "/api/auth/pin", () => enterPin(page, seeded("Jordan").pin), "work-screen");
+				await page.waitForTimeout(gap);
+			}
+			await page.close();
+		}
+		ok(failures.admin.length === 0, `[I6] ${tries} admin logins, ${gap} ms apart: no CPU limit errors`, `${failures.admin.length} failed: ${failures.admin.join("; ")}`);
+		ok(failures.pin.length === 0, `[I6] PIN sign-ons, ${gap} ms apart: no CPU limit errors`, `${failures.pin.length} failed: ${failures.pin.join("; ")}`);
+	},
+
 	/** Pictures for a person to judge, on fresh data. */
 	async look() {
 		const first = await tab();
@@ -1026,6 +1073,7 @@ const groups = {
 	ok(slowestLogout < 3000, `after an admin logs out, the first screen lists the hotel within 3 s (slowest ${slowestLogout} ms)`);
 	await browser.close();
 	await resetDemo();
+	ok(refusedResets.length === 0, "[I6] every demo reset was accepted at the first try", `${refusedResets.length} refused: ${refusedResets[0]}`);
 	fs.mkdirSync(OUT_DIR, { recursive: true });
 	fs.writeFileSync(path.join(OUT_DIR, "results-tabs.json"), JSON.stringify(results, null, 1));
 	const failed = results.filter((r) => !r.ok);

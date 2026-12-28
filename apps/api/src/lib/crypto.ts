@@ -16,13 +16,17 @@ const encoder = new TextEncoder();
 
 /**
  * PBKDF2-HMAC-SHA-256 settings.
- * `inDurableObject`: derive inside a PropertyDO instance instead of the Worker isolate.
+ * `inDurableObject`: derive inside a PropertyDO instance instead of the Worker isolate. It must
+ * stay true on the deployed Worker: one derivation is about 20 ms of CPU, the account's Worker
+ * requests get about 10 ms, and sign-ins hashed in the Worker were answered with Cloudflare error
+ * 1102 at random (docs/DEV.md, "PBKDF2 measurements"). Durable Objects have their own, much
+ * larger CPU allowance.
  */
 export const PBKDF2 = {
 	iterations: 100_000,
 	keyBits: 256,
 	saltBytes: 16,
-	inDurableObject: false,
+	inDurableObject: true,
 	/** Hashing is spread over this many Durable Object instances when inDurableObject is true. */
 	shards: 4,
 } as const;
@@ -121,8 +125,8 @@ async function derive(plain: string, salt: Uint8Array, iterations: number): Prom
 
 /**
  * Hash an admin password or a PIN for storage: "pbkdf2$<iterations>$<salt b64url>$<hash b64url>".
- * Takes tens of milliseconds; hash a batch sequentially, and hash a repeated value only once when
- * the same stored hash can be reused (it cannot for different people: each gets its own salt).
+ * Takes tens of milliseconds (a round trip to a Durable Object); a batch may run in parallel, it is
+ * spread over PBKDF2.shards objects.
  */
 export async function hashSecret(plain: string): Promise<string> {
 	const salt = randomBytes(PBKDF2.saltBytes);

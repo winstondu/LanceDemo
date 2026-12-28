@@ -54,11 +54,10 @@ async function baseIsSeeded(data: SeedData): Promise<boolean> {
 	return data.properties.every((p) => hotelIds.includes(p.id)) && floorCount[0] === data.floors.length && roomCount[0] === data.rooms.length;
 }
 
-/** PINs and the admin password, hashed one after another (each derivation costs about 20 ms of CPU). */
+/** PINs, hashed side by side: each derivation runs in one of a few Durable Objects (lib/crypto.ts), not in this request. */
 async function hashPins(data: SeedData): Promise<Map<string, string | null>> {
-	const out = new Map<string, string | null>();
-	for (const person of data.staff) out.set(person.id, person.pin === null ? null : await hashSecret(person.pin));
-	return out;
+	const hashes = await Promise.all(data.staff.map((person) => (person.pin === null ? null : hashSecret(person.pin))));
+	return new Map(data.staff.map((person, index) => [person.id, hashes[index] ?? null]));
 }
 function staffRows(data: SeedData, hashes: Map<string, string | null>): Array<typeof staff.$inferInsert> {
 	return data.staff.map(({ pin: _pin, ...row }) => ({ ...row, pinHash: hashes.get(row.id) ?? null }));
