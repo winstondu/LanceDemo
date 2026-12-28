@@ -1,6 +1,17 @@
 # Lance prototype: technical plan
 
-Status: **awaiting approval**. A Fable advisor reviewed an earlier version; the switch to a single app at one URL came after that review. Behavior comes from [PROPOSED.md](PROPOSED.md) and, for unchanged flows, [ORIGINAL.md](ORIGINAL.md).
+Status: **built and deployed** at https://lance.winstondu.com. Test results are in [VERIFICATIONS.md](VERIFICATIONS.md). Behavior comes from [PROPOSED.md](PROPOSED.md) and, for unchanged flows, [ORIGINAL.md](ORIGINAL.md).
+
+## Where the build differs from the original plan
+
+The sections below describe what was built. These parts changed from the plan:
+
+| Planned | Built | Why |
+|---|---|---|
+| Installation and session in `localStorage`; `?phone=2` for a second phone in one browser | Memory only. Every tab is its own phone, and a reload gives a new one | Requested, so that two tabs work side by side with no stored data |
+| No admin site | A demo admin console at https://lance-admin.winstondu.com, on the same Worker | Requested |
+| Data in D1 | The same tables in the SQLite storage of one Durable Object, `DatabaseDO` | D1's free allowance of 100,000 written rows a day ran out during testing, and nothing could be saved |
+| Whether password hashing fits the CPU limit was to be measured | PBKDF2-HMAC-SHA-256 with 100,000 iterations, run in Durable Objects | In the Worker, sign-ins failed at random with CPU limit errors |
 
 ## Goal
 
@@ -9,8 +20,8 @@ The demo is the Lance React Native app, exported for web and deployed to one Clo
 ## Core requirements
 
 1. One React Native codebase, exported for web, with nothing that prevents a later iOS or Android build.
-2. Each browser that opens the URL behaves as a separate app installation, with its own storage and session.
-3. D1 is the durable source of truth. A Worker serves the REST API. Durable Objects handle live data.
+2. Each browser tab that opens the URL behaves as a separate app installation, with its own session.
+3. One SQLite database is the durable source of truth. A Worker serves the REST API. Durable Objects handle live data.
 4. Floor plans are stored as data. Every room has its own shape, which can be hit-tested, outlined and colored independently.
 5. A seeded mock hotel has 5 floors, with varied room shapes and enough data for every flow.
 6. Workload limits and assignment rules hold on the server, even with simultaneous taps.
@@ -28,13 +39,14 @@ Any browser: Expo app at /
             │ reads                ├── PropertyDO (one per hotel)
             │                      └── AccessRequestDO (one per request)
             ▼                      │ writes, then broadcasts
-            D1 ◄───────────────────┘
+        DatabaseDO (SQLite) ◄──────┘
 ```
 
 One Worker serves the exported app, the API and the sockets from the same origin, so there is one deployment and no CORS in production.
 
-- `/api/*` always runs the Worker first. Any other unknown path returns the app's `index.html`, using Cloudflare's built-in single-page app setting.
-- In development, the Worker proxies everything except `/api` to Expo's dev server, so the app still sees one origin.
+- The Worker runs first for every request. On the app's hostname, `/api/*` goes to the API, and any other unknown path returns the app's `index.html`, using Cloudflare's built-in single-page app setting.
+- `lance-admin.winstondu.com` reaches the same Worker, which routes by hostname and serves the admin console there.
+- In development, the Worker serves an export of the app, so the app still sees one origin. Expo's dev server is optional, for fast refresh.
 
 ### Stack
 
@@ -44,8 +56,8 @@ One Worker serves the exported app, the API and the sockets from the same origin
 | Floor plan | `react-native-svg`, with Gesture Handler and Reanimated for pan and zoom |
 | Server data | TanStack Query; live events update or invalidate its cache |
 | API | Hono on Workers, Zod schemas shared with the app |
-| Database | D1 with Drizzle for schema, migrations and queries |
-| Tests | Vitest in the Workers runtime; Playwright with several separate browser contexts |
+| Database | SQLite in a Durable Object, with Drizzle for schema, migrations and queries |
+| Tests | Vitest in the Workers runtime; Playwright, with several tabs as separate phones |
 
 ### Repository
 
@@ -59,23 +71,37 @@ floorplans/      Source SVG for each floor, plus the import script
 ## Running in a browser
 
 - **Layout:** on a phone, the app fills the screen. On a wider screen, it is centered in a single phone-sized frame.
-- **Installation:** each browser profile counts as one phone. Its installation ID and session are kept in `localStorage`.
-- **Several users on one computer:** normal tabs share storage, so they act as the same phone. Opening the URL with `?phone=2` gives that tab its own separate installation. The app reads this once at startup and remembers it for the life of the tab.
+- **Installation:** each tab counts as one phone. Its installation ID, secret and session are kept in memory only: no `localStorage`, `sessionStorage`, IndexedDB, cookies or Cache API.
+- **Several users on one computer:** open one tab for each person. Reloading a tab makes it a new, unbound phone.
 - **Scanning a code:** the admin scans with their device's real camera, through `expo-camera`'s web support. For example, an admin's phone can scan a code shown on a laptop. The browser asks for camera permission; if it is denied or there is no camera, the admin types the code.
 - **Demo menu:** a small menu lists the demo sign-ins and has the **Reset demo** button.
 
-Storage sits behind a small interface, so SecureStore can replace it in a native build later.
+The in-memory state sits behind a small interface, so a native build could keep it in SecureStore later.
+
+## Demo admin console
+
+https://lance-admin.winstondu.com is protected by one shared password and is only for running the demo. It shows:
+
+- whether the backend works and can save changes;
+- the app admin's username and password, and the staff PINs;
+- every table, with a drawing of each floor;
+- buttons to reset everything, only the work, or only the users, and to clear added users or phones and access;
+- actions on single rows, such as unlocking a person or ending a session.
 
 ## Durable Objects
 
+### DatabaseDO: one for the whole demo
+
+It holds every table below and applies migrations when it starts. A batch of statements is one transaction. Its storage also has a free daily allowance of 100,000 written rows, so a reset writes only the rows that differ from the seed.
+
 ### PropertyDO: one per hotel
 
-All changes to jobs and assignments go through this object: `Worker -> PropertyDO -> D1 -> broadcast`.
+All changes to jobs and assignments go through this object: `Worker -> PropertyDO -> DatabaseDO -> broadcast`.
 
-A Durable Object can interleave other requests while it awaits D1, so single-threading alone does not prevent races. Two safeguards handle this:
+A Durable Object can interleave other requests while it awaits the database, so single-threading alone does not prevent races. Two safeguards handle this:
 
-- **A queue:** each command reads state, checks the rules, writes to D1 in one atomic batch, then broadcasts, before the next begins. A failed command doesn't block those behind it.
-- **A version check:** the D1 write succeeds only if the job's `version` is unchanged.
+- **A queue:** each command reads state, checks the rules, writes to the database in one atomic batch, then broadcasts, before the next begins. A failed command doesn't block those behind it.
+- **A version check:** the write succeeds only if the job's `version` is unchanged.
 
 The app shows a tapped room as pending until the server confirms it.
 
@@ -103,7 +129,7 @@ Approval requires the requester to be connected at that moment. Durable Objects 
 
 **Limitation:** a phone may suspend or shut down a tab or app in the background. Switching away briefly is fine if the app returns within 2 minutes and is still in memory, but the phone's operating system decides that, not Lance.
 
-## Data schema (D1)
+## Data schema (SQLite)
 
 IDs are text, and times are UTC in milliseconds. Every operational table has a `property_id`.
 
@@ -216,13 +242,13 @@ Refusals return `409` with a reason code and values, such as `LIMIT_CHECKOUTS, 6
 - Tokens and codes are random and stored only as hashes. Codes are short-lived; general rate limiting is left out of the prototype.
 - The Worker checks role and hotel on every request.
 
-**Cloudflare plan:** the design aims to fit the Free plan, which allows only 10 ms of CPU per Worker request. Password hashing may exceed that, so it runs inside a Durable Object. Step 1 measures this. If it doesn't fit, the project needs the Workers Paid plan.
+**Cloudflare plan:** the demo runs on the Free plan, which allows only 10 ms of CPU per Worker request. One hash takes about 20 ms, so passwords and PINs are hashed in Durable Objects, spread over four instances. The settings are PBKDF2-HMAC-SHA-256, 100,000 iterations, a 16-byte salt and a 256-bit result. The measurements are in [docs/DEV.md](docs/DEV.md).
 
 ## Build order
 
 Each step ends with something that can be demonstrated.
 
-1. **Skeleton:** the app deployed to its URL, open in two browsers and talking to the Worker, D1 and a Durable Object. Includes the hashing measurement.
+1. **Skeleton:** the app deployed to its URL, open in two browsers and talking to the Worker, the database and a Durable Object. Includes the hashing measurement.
 2. **Floor plans:** one floor drawn, imported, rendered and tappable first; then the other four, with pan, zoom and outlines.
 3. **Map and assignment:** Select, Assign, worker panel, limits and Undo, live across two browsers.
 4. **Housekeeper work:** My work, start and complete a clean, with the map updating live.
@@ -238,6 +264,6 @@ Floor plans come first because they are the least proven part. Until step 5, the
 - Retrying a request has no further effect.
 - A housekeeper starts a clean just before a supervisor reassigns it: the reassignment is refused.
 - Closing the requester's app cancels the request at once; a brief connection drop does not.
-- Two tabs opened with different `phone` values stay signed in as different people.
+- Two tabs of one browser stay signed in as different people.
 - A clean completed on Maya's phone updates Jordan's map without a refresh.
 - A tap in every seeded room's polygon selects that room at several zoom levels.
