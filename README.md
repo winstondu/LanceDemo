@@ -1,42 +1,26 @@
 # Lance prototype
 
-A demo of the Lance hotel operations app. Supervisors assign rooms on a live floor plan, and housekeepers and maintenance staff do the work on their phones. It is a React Native (Expo) app exported for the web, with its backend on one Cloudflare Worker.
+A demo of the Lance hotel operations app: supervisors assign rooms on a live floor plan, and staff do the work on their phones.
 
 - **App:** https://lance.winstondu.com
-- **Demo admin console:** https://lance-admin.winstondu.com (password `winstonlance`)
+- **Admin console:** https://lance-admin.winstondu.com (password `winstonlance`): sign-ins, resets and a view of all data
 
 ## Try it
 
-**Sign-ins:** the app admin is `winston@lance.live` / `lance`. Staff sign on with a PIN, for example Jordan (supervisor) `4444` and Priya (housekeeper) `2222`. Everyone else, and which room shows what, is in [docs/DEMO_DATA.md](docs/DEMO_DATA.md).
+Open the app in two or more browser tabs. Nothing is stored in the browser, so each tab is its own phone, and reloading a tab gives a new one.
 
-**Two phones side by side:** open the app in two tabs. The app stores nothing in the browser, so each tab is a separate phone. Reloading a tab makes it a new phone.
+**Sign-ins:** admin `winston@lance.live` / `lance`. Staff PINs: Jordan (supervisor) `4444`, Priya (housekeeper) `2222`, Maya (housekeeper) `1111`, Sam (maintenance) `5555`. The rest are in the app's Demo menu and [docs/DEMO_DATA.md](docs/DEMO_DATA.md).
 
-1. In each tab, choose **Bind a new property**, log in as the admin, choose Demo Hotel, then log out. The tab is now a phone of that hotel.
-2. Sign on as Jordan in one tab and Priya in the other.
-3. As Jordan, open the map, choose **Assign**, pick Priya and tap room 207. It appears on Priya's phone.
+## Core flows
 
-Everyone using the site shares the same data. **Reset demo** in the app's Demo menu puts it all back and returns every phone to the first screen. The admin console also has smaller resets.
+1. **Set up a phone:** choose **Bind a new property**, log in as the admin, pick Demo Hotel, then log out. The tab is now a phone of that hotel.
+2. **Assign on the map:** sign on as Jordan, open the map, tap **Assign**, pick Priya and tap room 207. Her workload updates, and limits are enforced with a "Can't assign" reason.
+3. **Do the work:** in another tab, sign on as Priya. Room 207 is in My work; start and complete the clean, and Jordan's map updates live.
+4. **Join as new staff:** on a fresh tab, choose **Bind a new property**, then **Sign up and bind this phone**. Show the request code to the admin, who approves it under **Approve a request**; then create a PIN.
+5. **Use a code from the admin:** the admin creates the account first and passes on a code. The new person chooses **I have a code**, gets the phone approved if it isn't bound yet, and creates a PIN.
 
-## Develop
+Everyone shares the same data. **Reset demo** in the app's Demo menu, or the admin console, puts it back.
 
-Needs Node 22.
+## More
 
-```sh
-npm install
-npm run dev         # http://127.0.0.1:8787, console at http://lance-admin.localhost:8787
-npm run typecheck
-npm test
-npm run e2e         # browser checks against a fresh local stack
-npm run deploy      # needs Cloudflare credentials
-```
-
-[docs/DEV.md](docs/DEV.md) has the details, including the credentials and Cloudflare's free daily limits. Don't run the browser checks against the live site repeatedly: they reset the demo and can use up those limits.
-
-## Documents
-
-| Read | For |
-|---|---|
-| [ORIGINAL.md](ORIGINAL.md), [PROPOSED.md](PROPOSED.md) | what the app does |
-| [TECH_PLAN.md](TECH_PLAN.md) | how it is designed |
-| [docs/CONTRACT.md](docs/CONTRACT.md) | the API and the rules shared by all parts |
-| [VERIFICATIONS.md](VERIFICATIONS.md) | what was tested, and what was not |
+[PROPOSED.md](PROPOSED.md) describes the behaviour, [TECH_PLAN.md](TECH_PLAN.md) the design, [docs/DEV.md](docs/DEV.md) how to run, test and deploy, and [VERIFICATIONS.md](VERIFICATIONS.md) what was tested.
