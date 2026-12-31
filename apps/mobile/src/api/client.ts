@@ -66,6 +66,8 @@ export function describeError(error: unknown): string {
       return "That code has expired. Ask for a new one.";
     case "CODE_USED":
       return "That code has already been used.";
+    case "CODE_REVOKED":
+      return "That code was revoked. Ask an admin for a new one.";
     case "REQUEST_CLOSED":
       return "That request is no longer open.";
     case "REQUESTER_OFFLINE":

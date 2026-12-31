@@ -278,6 +278,7 @@ const VIEWS = {
 				col("byCode", "Set up with the code of"),
 				col("boundAt", "Bound at", "time"),
 				col("revokedAt", "Revoked at", "time"),
+				col("acknowledgedAt", "Ok'd at", "time"),
 				col("installationId", "Phone id", "id"),
 			],
 			rows: rows.map((b) => ({
@@ -288,7 +289,7 @@ const VIEWS = {
 					boundBy: look.person(b.boundByAdminId),
 					// a staff code bound it with no approval: this is what the app's admin panel shows as a notification
 					byCode: b.boundByCodeStaffId ? look.person(b.boundByCodeStaffId) : null,
-					...pick(b, "boundAt", "revokedAt", "installationId"),
+					...pick(b, "boundAt", "revokedAt", "acknowledgedAt", "installationId"),
 				},
 				actions:
 					b.revokedAt === null
@@ -417,6 +418,8 @@ const VIEWS = {
 				col("createdAt", "Created", "time"),
 				col("expiresAt", "Expires", "time"),
 				col("usedAt", "Used", "time"),
+				col("revokedAt", "Revoked", "time"),
+				col("boundPhone", "Set up a phone"),
 				col("code", "Code hash", "id"),
 				col("id", "Id", "id"),
 			],
@@ -427,8 +430,9 @@ const VIEWS = {
 					cells: {
 						person: look.person(r.staffId),
 						purpose: r.purpose === "first_login" ? "First login" : "PIN reset",
-						state: r.usedAt !== null ? "Used" : r.expiresAt <= now ? "Expired" : "Usable",
-						...pick(r, "createdAt", "expiresAt", "usedAt", "id"),
+						state: r.revokedAt !== null ? (r.usedAt !== null ? "Revoked (was used)" : "Revoked") : r.usedAt !== null ? "Used" : r.expiresAt <= now ? "Expired" : "Usable",
+						...pick(r, "createdAt", "expiresAt", "usedAt", "revokedAt", "id"),
+						boundPhone: r.boundInstallationId !== null ? "Yes" : "",
 						code: short(r.codeHash),
 					},
 				};

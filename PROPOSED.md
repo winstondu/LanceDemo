@@ -117,17 +117,46 @@ The code works once and expires after 7 days. No further approval is needed, bec
 - **On a phone already bound to the hotel:** on the hotel's sign-on screen.
 - **On an unbound phone:** under **Bind a new property**. The code identifies the hotel, so nothing else is asked. Creating the PIN also binds the phone to that hotel.
 
-A wrong, used or expired code is explained on the code screen. Entering a code does not bind anything by itself; the phone is bound only when the PIN is created, which is also when the code is used up.
+A wrong, used, expired or revoked code is explained on the code screen. Entering a code does not bind anything by itself; the phone is bound only when the PIN is created, which is also when the code is used up.
 
 **Notification and Revoke**
 
-When a code binds a new phone, the hotel's admins get a notification in the admin panel, such as "Nora Quist set up a new phone with their code", with the time. It appears within a few seconds if the panel is open, and otherwise waits for their next login. Nothing needs to be approved; the binding is assumed to be fine.
+When a code binds a new phone, the hotel's admins get a notification, such as "Nora Quist set up a new phone with their code", with the time. Nothing needs to be approved; the binding is assumed to be fine.
 
-Each notification has a **Revoke** action, which asks for confirmation. Revoking removes the hotel from that phone: anyone signed on there for the hotel is signed off, and the phone returns to the first screen without the hotel. The person's account and PIN are kept, so they can still sign on from another bound phone.
+Notifications sit behind a **bell** at the top right of the admin panel. The bell shows a count of the notifications nobody has answered yet. The count changes within a few seconds if the panel is open, and otherwise is there at the admin's next login. Tapping the bell opens the list, which slides in from the right, newest first.
+
+Each notification has two actions:
+
+- **Ok:** the admin has seen it and is fine with it. The notification stays in the list, marked "Ok'd" and shown more quietly, and no longer counts on the bell. The answer is kept for every admin of the hotel, not just on this phone.
+- **Revoke:** asks for confirmation, then removes the hotel from that phone. Anyone signed on there for the hotel is signed off, and the phone returns to the first screen without the hotel. The person's account and PIN are kept, so they can still sign on from another bound phone. The notification then reads "Revoked" and has no actions.
+
+Ok is not final: an Ok'd notification can still be revoked later.
 
 A code used on a phone that is already bound produces no notification, since no phone was added.
 
-**Trade-off:** a leaked code now lets an unknown phone into the hotel as that person. The exposure ends when the code expires, when its owner uses it first, or when an admin revokes the phone after seeing the notification. This is accepted because the code is short-lived, works once, and every use on a new phone is reported.
+**Reviewing codes**
+
+Below the three main actions, the admin panel has **Review codes**. It lists every code issued at the selected hotel, newest first: whose it is, whether it was for a first sign-on or a PIN reset, when it was issued and by whom, and what became of it:
+
+| State | Meaning |
+|---|---|
+| Unused | Still valid; shows when it expires |
+| Used | Shows when, and whether it set up a new phone |
+| Expired | Ran out, or was replaced by a newer code, without being used |
+| Revoked | An admin revoked it |
+
+The code itself is never shown again after it is issued.
+
+An admin can revoke any unused or used code. The confirmation says exactly what will happen:
+
+- **Unused code:** it stops working. Someone who enters it is told "That code was revoked. Ask an admin for a new one."
+- **Used code:** what the code granted is undone. The PIN it created is removed, so the person is signed off everywhere and needs a new code. If the code set up a phone, that phone is removed from the hotel too, as with Revoke on its notification, which then reads "Revoked".
+
+Two things are never undone. The staff account is always kept. And if the person has since created a newer PIN with a later code, that PIN stays: revoking the older code then only removes the phone the older code set up, if it is still bound.
+
+Expired codes are already dead, so there is nothing to revoke.
+
+**Trade-off:** a leaked code now lets an unknown phone into the hotel as that person. The exposure ends when the code expires, when its owner uses it first, when an admin revokes the code from **Review codes**, or when an admin revokes the phone after seeing the notification. This is accepted because the code is short-lived, works once, and every use on a new phone is reported.
 
 ### Flow D: Forgotten or locked PIN
 

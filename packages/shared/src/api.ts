@@ -135,10 +135,47 @@ export const AdminNotificationSchema = z.object({
   at: TimestampSchema,
   /** Set once an admin revoked the phone (or it was unbound some other way). */
   revokedAt: TimestampSchema.nullable(),
+  /** Set once an admin answered "Ok". Stored on the server, so it holds for every admin and login. */
+  acknowledgedAt: TimestampSchema.nullable(),
 });
 export type AdminNotification = z.infer<typeof AdminNotificationSchema>;
 export const AdminNotificationsResponse = z.object({ notifications: z.array(AdminNotificationSchema) });
 export const RevokeAdminNotificationResponse = z.object({ notification: AdminNotificationSchema });
+export const AcknowledgeAdminNotificationResponse = z.object({ notification: AdminNotificationSchema });
+/** A notification still asks for the admin's attention until it is answered with Ok or Revoke. */
+export function isOpenNotification(n: Pick<AdminNotification, "revokedAt" | "acknowledgedAt">): boolean {
+  return n.revokedAt === null && n.acknowledgedAt === null;
+}
+
+/**
+ * One staff code as the admin reviews it ("Review codes"). The code itself is never shown: only
+ * its hash is stored. `state`: revoked wins over used, used over expired.
+ */
+export const AdminCodeStateSchema = z.enum(["unused", "used", "expired", "revoked"]);
+export type AdminCodeState = z.infer<typeof AdminCodeStateSchema>;
+export const AdminCodeSchema = z.object({
+  id: IdSchema,
+  staff: z.object({ id: IdSchema, name: z.string(), role: StaffRoleSchema }),
+  purpose: StaffCodePurposeSchema,
+  state: AdminCodeStateSchema,
+  issuedAt: TimestampSchema,
+  /** The issuing admin's name, when known. */
+  issuedBy: z.string().nullable(),
+  expiresAt: TimestampSchema,
+  usedAt: TimestampSchema.nullable(),
+  revokedAt: TimestampSchema.nullable(),
+  /** The code set up a new phone when it was used. */
+  boundPhone: z.boolean(),
+  /** ...and that phone is still bound to the hotel by this code, so revoking the code unbinds it. */
+  phoneStillBound: z.boolean(),
+  /** The person's PIN is still the one this code created, so revoking the code removes it. */
+  pinFromThisCode: z.boolean(),
+  /** Unused (and not expired) or used, and not revoked yet. */
+  canRevoke: z.boolean(),
+});
+export type AdminCode = z.infer<typeof AdminCodeSchema>;
+export const AdminCodesResponse = z.object({ codes: z.array(AdminCodeSchema) });
+export const RevokeAdminCodeResponse = z.object({ code: AdminCodeSchema });
 
 export const MeResponse = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("staff"), staff: StaffSelfSchema, property: PropertySchema }),
@@ -409,6 +446,16 @@ export const endpoints = {
   adminNotifications: ep("GET", "/admin/notifications", "adminProperty", Empty, AdminNotificationsResponse),
   /** Unbind that phone from the hotel and end its sessions there. The person and their PIN stay. */
   revokeAdminNotification: ep("POST", "/admin/notifications/:id/revoke", "adminProperty", Empty, RevokeAdminNotificationResponse),
+  /** "Ok": the admin has seen it and is fine with it. Idempotent; Revoke stays possible afterwards. */
+  acknowledgeAdminNotification: ep("POST", "/admin/notifications/:id/ok", "adminProperty", Empty, AcknowledgeAdminNotificationResponse),
+  /** Every one-time staff code of the admin's selected hotel, newest first (at most 100). */
+  adminCodes: ep("GET", "/admin/codes", "adminProperty", Empty, AdminCodesResponse),
+  /**
+   * Revoke a code. Unused: it stops working. Used: what it granted is undone (the PIN it created is
+   * removed and the person signed off, unless a later code replaced that PIN; the phone it bound is
+   * unbound, if it is still bound by this code). The staff account is kept. Idempotent.
+   */
+  revokeAdminCode: ep("POST", "/admin/codes/:id/revoke", "adminProperty", Empty, RevokeAdminCodeResponse),
 
   // map (api-work)
   floors: ep("GET", "/properties/:id/floors", "staff", Empty, FloorsResponse),

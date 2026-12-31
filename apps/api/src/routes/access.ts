@@ -6,7 +6,7 @@
  * Role and hotel are checked on every request: the guard enforces the endpoint's level, and each
  * handler checks the hotel (requireBound / the admin's selected hotel / adminManages).
  */
-import { endpoints, MAX_PIN_FAILURES, serviceDateAt, type AccessRequestReview, type AdminNotification } from "@lance/shared";
+import { endpoints, MAX_PIN_FAILURES, serviceDateAt, type AccessRequestReview, type AdminCode, type AdminNotification } from "@lance/shared";
 import { and, asc, desc, eq, gt, inArray, isNull, sql } from "drizzle-orm";
 import { Hono } from "hono";
 import { revokePhone } from "../admin/actions";
@@ -173,6 +173,7 @@ async function loadUsableCode(propertyId: string | undefined, code: string): Pro
 	if (!row || !person || person.status !== "active" || (propertyId !== undefined && person.propertyId !== propertyId)) {
 		fail("CODE_INVALID", undefined, propertyId === undefined ? "That code is not valid." : "That code is not valid for this hotel.");
 	}
+	if (row.revokedAt !== null) fail("CODE_REVOKED", undefined, "That code was revoked. Ask an admin for a new one.");
 	if (row.usedAt !== null) fail("CODE_USED", undefined, "That code was already used. Ask an admin for a new one.");
 	if (row.expiresAt <= Date.now()) fail("CODE_EXPIRED", undefined, "That code has expired. Ask an admin for a new one.");
 	return { code: row, person };
@@ -197,16 +198,25 @@ route(accessRoutes, endpoints.pinCreate, async ({ c, body }) => {
 	const property = await loadPropertyRow(person.propertyId);
 	const pinHash = await hashSecret(body.pin);
 	const now = Date.now();
-	// One-time: only the request that flips used_at may set the PIN (and bind the phone).
+	// One-time: only the request that flips used_at may set the PIN (and bind the phone). The code
+	// keeps the PIN hash it stored, which is how a later revoke knows whether that PIN is still in use.
 	const consumed = await db()
 		.update(staffCodes)
-		.set({ usedAt: now })
-		.where(and(eq(staffCodes.id, code.id), isNull(staffCodes.usedAt), gt(staffCodes.expiresAt, now)))
+		.set({ usedAt: now, setPinHash: pinHash })
+		.where(and(eq(staffCodes.id, code.id), isNull(staffCodes.usedAt), isNull(staffCodes.revokedAt), gt(staffCodes.expiresAt, now)))
 		.returning({ id: staffCodes.id });
 	if (consumed.length === 0) fail("CODE_USED", undefined, "That code was already used. Ask an admin for a new one.");
 	const setPin = db().update(staff).set({ pinHash, failedPinCount: 0, lockedAt: null }).where(eq(staff.id, person.id));
 	const bindsPhone = !(await isBound(installation.id, property.id));
-	await runBatch(bindsPhone ? [setPin, bindStatement(installation.id, property.id, code.issuedByAdminId, now, person.id)] : [setPin]);
+	await runBatch(
+		bindsPhone
+			? [
+					setPin,
+					bindStatement(installation.id, property.id, code.issuedByAdminId, now, person.id),
+					db().update(staffCodes).set({ boundInstallationId: installation.id }).where(eq(staffCodes.id, code.id)),
+				]
+			: [setPin],
+	);
 	const updated = await db().query.staff.findFirst({ where: eq(staff.id, person.id) });
 	if (!updated) fail("NOT_FOUND", undefined, "No such staff member at this hotel.");
 	return signOnStaff(c, updated, property);
@@ -360,7 +370,7 @@ route(accessRoutes, endpoints.createStaff, async ({ c, body }) => {
 	await runBatch(person.statements);
 	await broadcastToProperty(property.id, { type: "board.invalidate", reason: "staff" }).catch(() => 0);
 	return {
-		staff: toAdminStaff(person.staff, person.shift, property.demoNow, { ...person.code.row, usedAt: null, issuedByAdminId: adminId }),
+		staff: toAdminStaff(person.staff, person.shift, property.demoNow, person.code.row),
 		code: person.code.issued,
 	};
 });
@@ -380,7 +390,7 @@ route(accessRoutes, endpoints.issueStaffCode, async ({ c, params }) => {
 		db()
 			.update(staffCodes)
 			.set({ expiresAt: now })
-			.where(and(eq(staffCodes.staffId, person.id), isNull(staffCodes.usedAt), gt(staffCodes.expiresAt, now))),
+			.where(and(eq(staffCodes.staffId, person.id), isNull(staffCodes.usedAt), isNull(staffCodes.revokedAt), gt(staffCodes.expiresAt, now))),
 		db().insert(staffCodes).values(code.row),
 	]);
 	const listed = await loadAdminStaff(property, person.id);
@@ -411,6 +421,7 @@ async function loadNotifications(propertyId: string, installationId?: string): P
 		phoneLabel,
 		at: binding.boundAt,
 		revokedAt: binding.revokedAt,
+		acknowledgedAt: binding.acknowledgedAt,
 	}));
 }
 
@@ -428,6 +439,122 @@ route(accessRoutes, endpoints.revokeAdminNotification, async ({ c, params }) => 
 	const [notification] = await loadNotifications(property.id, params.id);
 	if (!notification) fail("NOT_FOUND", undefined, "No such notification.");
 	return { notification };
+});
+
+/** "Ok": the admin has seen it and is fine with it. The phone stays; Revoke is still possible later. */
+route(accessRoutes, endpoints.acknowledgeAdminNotification, async ({ c, params }) => {
+	const { adminId, property } = await managedProperty(c);
+	const [before] = await loadNotifications(property.id, params.id);
+	if (!before) fail("NOT_FOUND", undefined, "No such notification.");
+	if (before.revokedAt === null && before.acknowledgedAt === null) {
+		await db()
+			.update(installationProperties)
+			.set({ acknowledgedAt: Date.now(), acknowledgedByAdminId: adminId })
+			.where(
+				and(
+					eq(installationProperties.installationId, params.id),
+					eq(installationProperties.propertyId, property.id),
+					isNull(installationProperties.acknowledgedAt),
+					isNull(installationProperties.revokedAt),
+				),
+			);
+	}
+	const [notification] = await loadNotifications(property.id, params.id);
+	if (!notification) fail("NOT_FOUND", undefined, "No such notification.");
+	return { notification };
+});
+
+// ───────────── review codes: every code issued in this hotel ─────────────
+
+/**
+ * The hotel's one-time staff codes as the admin reviews them. `phoneStillBound` and
+ * `pinFromThisCode` say what revoking a used code would undo, so the app can say it before asking.
+ */
+async function loadCodes(propertyId: string, codeId?: string): Promise<AdminCode[]> {
+	const rows = await db()
+		.select({ code: staffCodes, person: staff, issuedBy: admins.name })
+		.from(staffCodes)
+		.innerJoin(staff, eq(staff.id, staffCodes.staffId))
+		.leftJoin(admins, eq(admins.id, staffCodes.issuedByAdminId))
+		.where(and(eq(staff.propertyId, propertyId), codeId === undefined ? undefined : eq(staffCodes.id, codeId)))
+		.orderBy(desc(staffCodes.createdAt), desc(staffCodes.id))
+		.limit(100);
+	const phones = [...new Set(rows.map((r) => r.code.boundInstallationId).filter((id): id is string => id !== null))];
+	const bindings = new Map<string, { boundByCodeStaffId: string | null; revokedAt: number | null }>();
+	for (let i = 0; i < phones.length; i += 90) {
+		const found = await db()
+			.select()
+			.from(installationProperties)
+			.where(and(eq(installationProperties.propertyId, propertyId), inArray(installationProperties.installationId, phones.slice(i, i + 90))));
+		for (const b of found) bindings.set(b.installationId, b);
+	}
+	const now = Date.now();
+	return rows.map(({ code, person, issuedBy }) => {
+		const binding = code.boundInstallationId ? bindings.get(code.boundInstallationId) : undefined;
+		const state = code.revokedAt !== null ? "revoked" : code.usedAt !== null ? "used" : code.expiresAt <= now ? "expired" : "unused";
+		return {
+			id: code.id,
+			staff: { id: person.id, name: person.name, role: person.role },
+			purpose: code.purpose,
+			state,
+			issuedAt: code.createdAt,
+			issuedBy,
+			expiresAt: code.expiresAt,
+			usedAt: code.usedAt,
+			revokedAt: code.revokedAt,
+			boundPhone: code.boundInstallationId !== null,
+			// still the binding this code made: not revoked, and not replaced by an admin's own binding since
+			phoneStillBound: binding !== undefined && binding.revokedAt === null && binding.boundByCodeStaffId === person.id,
+			pinFromThisCode: code.usedAt !== null && code.setPinHash !== null && person.pinHash === code.setPinHash,
+			canRevoke: state === "unused" || state === "used",
+		};
+	});
+}
+
+route(accessRoutes, endpoints.adminCodes, async ({ c }) => {
+	const { property } = await managedProperty(c);
+	return { codes: await loadCodes(property.id) };
+});
+
+/**
+ * Revoke a code. Unused: it stops working. Used: undo what it granted. The PIN it created is
+ * removed and the person signed off, but only while that PIN is still theirs (a later code may
+ * have replaced it); the phone it bound is unbound while this code's binding is still in place.
+ * The staff account is always kept.
+ */
+route(accessRoutes, endpoints.revokeAdminCode, async ({ c, params }) => {
+	const { adminId, property } = await managedProperty(c);
+	const [before] = await loadCodes(property.id, params.id);
+	if (!before) fail("NOT_FOUND", undefined, "No such code at this hotel.");
+	if (before.state === "expired") fail("CODE_EXPIRED", undefined, "That code has already expired, so there is nothing to revoke.");
+	if (before.canRevoke) {
+		const now = Date.now();
+		const row = await db().query.staffCodes.findFirst({ where: eq(staffCodes.id, params.id) });
+		const marked = await db()
+			.update(staffCodes)
+			.set({ revokedAt: now, revokedByAdminId: adminId })
+			.where(and(eq(staffCodes.id, params.id), isNull(staffCodes.revokedAt)))
+			.returning({ id: staffCodes.id });
+		if (marked.length > 0 && row && before.state === "used") {
+			if (before.pinFromThisCode && row.setPinHash !== null) {
+				// guarded by the hash, so a PIN created in the meantime is never removed
+				const removed = await db()
+					.update(staff)
+					.set({ pinHash: null, failedPinCount: 0, lockedAt: null })
+					.where(and(eq(staff.id, before.staff.id), eq(staff.pinHash, row.setPinHash)))
+					.returning({ id: staff.id });
+				if (removed.length > 0) {
+					await db().delete(sessions).where(and(eq(sessions.staffId, before.staff.id), eq(sessions.propertyId, property.id)));
+					await endPropertySessions(property.id, { staffIds: [before.staff.id] }, "An admin revoked the code this PIN was created with.").catch(() => 0);
+					await broadcastToProperty(property.id, { type: "board.invalidate", reason: "staff" }).catch(() => 0);
+				}
+			}
+			if (before.phoneStillBound && row.boundInstallationId !== null) await revokePhone(row.boundInstallationId, property.id);
+		}
+	}
+	const [code] = await loadCodes(property.id, params.id);
+	if (!code) fail("NOT_FOUND", undefined, "No such code at this hotel.");
+	return { code };
 });
 
 /** GET /api/live/request/:id → the request's AccessRequestDO (WebSocket). */

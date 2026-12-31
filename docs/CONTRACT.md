@@ -110,7 +110,7 @@ Every failure is `{ "error": { "code", "message", "values"? } }` (`ApiErrorBodyS
 | 401 | `INSTALLATION_REQUIRED`, `SESSION_REQUIRED`, `WRONG_CREDENTIALS`, `WRONG_PIN {attemptsLeft}`, `ADMIN_CONSOLE_PASSWORD` |
 | 403 | `ADMIN_REQUIRED`, `STAFF_REQUIRED`, `ROLE_FORBIDDEN {role}`, `PHONE_NOT_BOUND`, `WRONG_PROPERTY`, `NOT_YOUR_JOB`, `PIN_LOCKED`, `NO_PROPERTY_SELECTED` |
 | 404 | `NOT_FOUND`, `CODE_INVALID` |
-| 409 access | `CODE_EXPIRED`, `CODE_USED`, `PIN_NOT_SET`, `PIN_INVALID`, `REQUEST_CLOSED`, `REQUESTER_OFFLINE`, `USER_REQUIRES_PHONE`, `DECISION_MISMATCH`, `PHONE_NOT_BOUND_TO_HOTEL` |
+| 409 access | `CODE_EXPIRED`, `CODE_USED`, `CODE_REVOKED`, `PIN_NOT_SET`, `PIN_INVALID`, `REQUEST_CLOSED`, `REQUESTER_OFFLINE`, `USER_REQUIRES_PHONE`, `DECISION_MISMATCH`, `PHONE_NOT_BOUND_TO_HOTEL` |
 | 409 assignment | `LIMIT_TIME`, `LIMIT_ROOMS`, `LIMIT_CHECKOUTS`, `LIMIT_FLOORS` (all `{workerName, current, max, adding}`), `NO_MATCHING_WORK {roomNumber, work}`, `WORK_IN_PROGRESS {roomNumber, assigneeName, work}`, `WORK_DONE {roomNumber, work}`, `ROOM_OUT_OF_ORDER {roomNumber}`, `WORKER_OFF_SHIFT {workerName, shiftState}`, `WORKER_NOT_ASSIGNABLE {workerName}`, `STALE_VERSION {roomNumber}` |
 | 409 undo | `UNDO_STARTED`, `UNDO_STALE`, `UNDO_NOT_UNDOABLE` (all `{roomNumber}`), or a `LIMIT_*` for the previous worker |
 | 409 work | `JOB_WRONG_STATE {state}`, `ALREADY_WORKING {roomNumber}` |
@@ -133,7 +133,7 @@ All paths are under `/api`. Bodies are JSON. The table is `endpoints` in `packag
 | `GET /properties/:id/staff` | bound | → `{property, staff: StaffPublic[]}` | active staff only; `hasPin`, `locked`, `onShift` |
 | `POST /auth/admin` | installation | `{username, password, propertyId?}` → `{session, admin, properties: AdminProperty[], selectedPropertyId}` | 401 `WRONG_CREDENTIALS`. With `propertyId` (must be bound to this phone and managed by the admin) the session starts with it selected. Without it nothing is selected or bound yet, even when the admin has a single hotel: the app then calls bind. |
 | `POST /auth/pin` | bound | `{propertyId, staffId, pin}` → `{session, staff: StaffSelf, property: Property}` | 401 `WRONG_PIN {attemptsLeft}`; the fifth failure locks (403 `PIN_LOCKED`, and the correct PIN no longer works); 409 `PIN_NOT_SET`. Success resets the failure count. |
-| `POST /auth/code` | installation | `{code, propertyId?}` → `{staff: {id,name,role}, purpose, property, phoneBound}`. With `propertyId`, a code of another hotel is `CODE_INVALID` | checks a one-time staff code without consuming it and **without binding anything**. The phone need not be bound: the server finds the person and the hotel from the code. 404 `CODE_INVALID`, 409 `CODE_EXPIRED` / `CODE_USED`. |
+| `POST /auth/code` | installation | `{code, propertyId?}` → `{staff: {id,name,role}, purpose, property, phoneBound}`. With `propertyId`, a code of another hotel is `CODE_INVALID` | checks a one-time staff code without consuming it and **without binding anything**. The phone need not be bound: the server finds the person and the hotel from the code. 404 `CODE_INVALID`, 409 `CODE_EXPIRED` / `CODE_USED` / `CODE_REVOKED` (an admin revoked it). |
 | `POST /auth/pin/create` | installation | `{code, pin, propertyId?}` → as `/auth/pin` | consumes the code, sets the PIN, clears lock and failures, signs on. If this phone is not yet bound to the person's hotel it is bound now, and a notification is stored for the hotel's admins (none when it was already bound). Used by "I have a code" (both purposes, bound or unbound phone) and after an approved sign-up (`setupCode`). |
 | `POST /auth/logout` | session | → `{}` | deletes the session and closes its live socket (`endPropertySessions`) |
 | `GET /auth/me` | session | → `MeResponse` | |
@@ -161,14 +161,24 @@ Approval effects, in one batch: phone approved → `installation_properties` row
 
 A staff code needs no further approval, on any phone. Issuing it was the admin's approval, and it expires (7 days) and works once. `/auth/code` and `/auth/pin/create` are therefore level `installation`, not `bound`. Checking never binds; consuming the code on a phone that is not bound to the person's hotel binds it and notifies the hotel's admins.
 
-**Notifications of phones bound by a code.** Stored on the server per hotel (no table of their own: a notification is a row of `installation_properties` whose `bound_by_code_staff_id` is set; a later admin bind or approval of the same phone clears it), so they are there at the admin's next login, and shown in the admin panel newest first, refreshed every 5 seconds while the panel is open (admin sessions have no live socket). Each names the person and the time and has a Revoke action.
+**Notifications of phones bound by a code.** Stored on the server per hotel (no table of their own: a notification is a row of `installation_properties` whose `bound_by_code_staff_id` is set; a later admin bind or approval of the same phone clears it), so they are there at the admin's next login, and refreshed every 5 seconds while the panel or the list is open (admin sessions have no live socket). The panel shows a bell with the count of notifications that are neither Ok'd nor revoked (`isOpenNotification`); the bell opens the list at `/admin/notifications`, newest first. Each names the person and the time and has two actions, Ok and Revoke. "Ok" is stored on the binding row (`acknowledged_at`, `acknowledged_by_admin_id`), so it holds for every admin and login; binding the phone again clears it.
 
 | Endpoint | Auth | Body → response | Notes |
 |---|---|---|---|
-| `GET /admin/notifications` | adminProperty | → `{notifications: AdminNotification[]}`: `{id, kind: "phone_bound_by_code", staff, message, phoneLabel, at, revokedAt}`, at most 50 | newest first; says whether each binding is still in place |
+| `GET /admin/notifications` | adminProperty | → `{notifications: AdminNotification[]}`: `{id, kind: "phone_bound_by_code", staff, message, phoneLabel, at, revokedAt, acknowledgedAt}`, at most 50 | newest first; says whether each binding is still in place |
 | `POST /admin/notifications/:id/revoke` | adminProperty | `:id` is the phone's installation id; empty body → `{notification}`; idempotent; 404 `NOT_FOUND` for another hotel's | sets `revoked_at` on the phone's binding, ends that phone's sessions for the hotel (`endPropertySessions`), and the phone returns to the first screen without the hotel. The staff account and PIN are kept. |
+| `POST /admin/notifications/:id/ok` | adminProperty | as revoke | "Ok": sets `acknowledged_at` once; idempotent; a no-op on a revoked notification. Changes nothing on the phone, and Revoke stays possible. |
 
 All resets that clear phones and bindings also clear these notifications (`resetAll` and `clearAccessData` empty `installation_properties`; `resetStaffAndPins` removes those of the people it removes).
+
+**Review codes.** The admin panel's fourth action lists every one-time staff code of the selected hotel at `/admin/codes` and lets the admin revoke unused and used ones. Added columns on `staff_codes`: `revoked_at`, `revoked_by_admin_id`, `bound_installation_id` (set when using the code bound a phone) and `set_pin_hash` (the PIN hash stored when the code was used).
+
+| Endpoint | Auth | Body → response | Notes |
+|---|---|---|---|
+| `GET /admin/codes` | adminProperty | → `{codes: AdminCode[]}`: `{id, staff, purpose, state, issuedAt, issuedBy, expiresAt, usedAt, revokedAt, boundPhone, phoneStillBound, pinFromThisCode, canRevoke}`, at most 100 | newest first. `state` is `unused`, `used`, `expired` or `revoked` (revoked wins over used, used over expired). Never the code or its hash. `phoneStillBound` and `pinFromThisCode` say what revoking a used code would undo, so the app can say it in the confirmation. |
+| `POST /admin/codes/:id/revoke` | adminProperty | empty body → `{code}`; idempotent; 404 `NOT_FOUND` for another hotel's; 409 `CODE_EXPIRED` for an expired unused code | Unused: the code stops working (`CODE_REVOKED` from `/auth/code` and `/auth/pin/create`). Used: if the person's `pin_hash` still equals the code's `set_pin_hash`, the PIN is removed, their sessions for the hotel are deleted and ended (`endPropertySessions`); if the phone the code bound is still bound by that code, its binding is revoked as in the notification's revoke. A PIN created by a later code is never removed. The staff account is kept. |
+
+`resetAll`, `clearAccessData` and `resetStaffAndPins` delete `staff_codes`, which empties this list.
 
 ### Map and work (c. api-work)
 
@@ -291,7 +301,8 @@ Everything on the admin hostname is the Hono app exported from `apps/api/src/adm
 
 - Gate everything behind the password in `env.ADMIN_CONSOLE_PASSWORD` (`winstonlance`); compare with `safeEqualStrings`. A cookie on this hostname is fine.
 - It shows the current app admin username and password (`DEMO_ADMIN`, and whether the stored hash still matches), backend status (`/api/health`-style checks, revision and live connection count per hotel via `propertyStub(id).connectionCount()`), debug views of every table (`schema`, `TABLES_DELETE_ORDER` in `db/schema.ts`), and reset / clear buttons that call the seed functions of §9, plus per-entity resets that make sense (unlock a person, end a session, cancel a request, unbind a phone).
-- It lists the notifications of phones bound by a code (the Bindings table, column "Set up with the code of"; its per-row Unbind is the revoke).
+- It lists the notifications of phones bound by a code (the Bindings table, columns "Set up with the code of" and "Ok'd at"; its per-row Unbind is the revoke).
+- Its Staff codes table shows each code's state including revoked ("Revoked", or "Revoked (was used)"), when it was revoked, and whether it set up a phone.
 - When it deletes sessions or changes staff, it tells phones the same way the seed does (`endPropertySessions`, `broadcastToProperty(... "board.invalidate" ...)`).
 - It uses `STATUS_COLORS` / `PERSON_COLORS` for statuses and people.
 

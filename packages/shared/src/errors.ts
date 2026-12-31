@@ -30,6 +30,7 @@ export const ERROR_CODES = {
   // 409 – access
   CODE_EXPIRED: { status: 409, about: "The code existed but has expired or was replaced." },
   CODE_USED: { status: 409, about: "The one-time code was already used." },
+  CODE_REVOKED: { status: 409, about: "An admin revoked the one-time staff code." },
   PIN_NOT_SET: { status: 409, about: "The account has no PIN yet; use a one-time code." },
   PIN_INVALID: { status: 409, about: "A PIN must be exactly 4 digits." },
   REQUEST_CLOSED: { status: 409, about: "The request was cancelled or already decided." },

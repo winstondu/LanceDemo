@@ -10,7 +10,7 @@ import { colors, radius, spacing } from "@/theme";
 import { AppText, BannerSlot, Button, EmptyState, Header, InlineError, Loading, Screen } from "@/ui";
 import { OptionRow } from "../parts/OptionRow";
 import { HotelRows, HotelSheet } from "./HotelSheet";
-import { Notifications } from "./Notifications";
+import { NotificationBell } from "./Notifications";
 import { selectedHotel, useAdmin, useAdminProperties, useChooseHotel, useOpenReview } from "./use-admin";
 
 export default function AdminPanel() {
@@ -79,7 +79,7 @@ function Panel({ session }: { session: AdminSession }) {
       scroll
       header={
         <View>
-          <Header title="Admin" subtitle={session.admin.username} />
+          <Header title="Admin" subtitle={session.admin.username} right={<NotificationBell propertyId={hotel?.id ?? null} onPress={() => router.push(routes.adminNotifications)} />} />
           <BannerSlot />
         </View>
       }
@@ -96,13 +96,13 @@ function Panel({ session }: { session: AdminSession }) {
           </View>
           {session.properties.length > 1 ? <Button label="Change" size="small" variant="secondary" testID="admin-change-hotel" onPress={() => setChanging(true)} /> : null}
         </View>
-        {hotel ? <Notifications propertyId={hotel.id} hotelName={hotel.name} /> : null}
         {review ? (
           <OptionRow icon="hourglass-outline" title="Finish your review" body={`${review.label} is waiting for your answer.`} testID="admin-open-review" onPress={() => router.push(routes.adminReview(review.code))} />
         ) : null}
         <OptionRow icon="qr-code-outline" title="Approve a request" body="Scan or type the code on someone's phone." testID="admin-approve" onPress={() => router.push(routes.adminApprove)} />
         <OptionRow icon="person-add-outline" title="New staff member" body="Create the account now and get a code to pass on." testID="admin-new-staff" onPress={() => router.push(routes.adminNewStaff)} />
         <OptionRow icon="people-outline" title="Staff and PIN codes" body="Issue a code for a forgotten or locked PIN." testID="admin-staff" onPress={() => router.push(routes.adminStaff)} />
+        <OptionRow icon="list-outline" title="Review codes" body="See every code you've issued and revoke any of them." testID="admin-codes-open" onPress={() => router.push(routes.adminCodes)} />
         {hotel && !hotel.boundToThisPhone ? (
           <OptionRow icon="phone-portrait-outline" title={bind.isPending ? "Binding this phone…" : "Bind this phone"} body={`Set this phone up for ${hotel.name}.`} testID="admin-bind-phone" onPress={() => !bind.isPending && bind.mutate({ propertyId: hotel.id, bind: true })} />
         ) : null}

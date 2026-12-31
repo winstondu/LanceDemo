@@ -110,6 +110,9 @@ export const installationProperties = sqliteTable(
     /** (added) */
     boundAt: integer("bound_at").notNull(),
     revokedAt: integer("revoked_at"),
+    /** (added) A notification the admin answered with "Ok": when, and which admin. Cleared when the phone is bound again. */
+    acknowledgedAt: integer("acknowledged_at"),
+    acknowledgedByAdminId: text("acknowledged_by_admin_id"),
   },
   (t) => [primaryKey({ columns: [t.installationId, t.propertyId] })],
 );
@@ -170,6 +173,16 @@ export const staffCodes = sqliteTable(
     usedAt: integer("used_at"),
     /** (added) The admin who issued the code, when known (null for seeded codes). */
     issuedByAdminId: text("issued_by_admin_id"),
+    /** (added) An admin revoked the code ("Review codes"): when, and who. An unused revoked code no longer works. */
+    revokedAt: integer("revoked_at"),
+    revokedByAdminId: text("revoked_by_admin_id"),
+    /** (added) The phone this code bound when it was used, if it bound one. */
+    boundInstallationId: text("bound_installation_id"),
+    /**
+     * (added) The PIN hash this code stored when it was used. While it equals the person's
+     * pin_hash, their PIN is still the one this code created, so revoking the code removes it.
+     */
+    setPinHash: text("set_pin_hash"),
     /** (added) */
     createdAt: integer("created_at").notNull(),
   },

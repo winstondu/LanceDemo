@@ -205,6 +205,9 @@ describe("logout and roles", () => {
 			["POST", "/api/staff/s_maya/codes"],
 			["GET", "/api/admin/notifications"],
 			["POST", "/api/admin/notifications/inst_x/revoke"],
+			["POST", "/api/admin/notifications/inst_x/ok"],
+			["GET", "/api/admin/codes"],
+			["POST", "/api/admin/codes/code_x/revoke"],
 			["POST", "/api/access-requests/resolve", { code: "ABCD2345" }],
 			["POST", "/api/access-requests/req_x/decision", { phone: "approved", user: null }],
 		];
@@ -325,6 +328,159 @@ describe("one-time staff codes (Flows C and D)", () => {
 		const again = (await call("POST", `/api/staff/${person.id}/codes`, auth)).json.code;
 		expect((await call("POST", "/api/auth/pin/create", { installation: fresh.installation, body: { code: again.code, pin: "9753" } })).status).toBe(200);
 		expect((await notifications())[0]).toMatchObject({ id: fresh.installationId, revokedAt: null });
+	});
+
+	it("Ok acknowledges a notification on the server; Revoke stays possible, and a new binding is a new notification", async () => {
+		const { auth } = await adminAuth();
+		const { staff: person, code } = (await call("POST", "/api/staff", { ...auth, body: { name: "Okay Olsen", role: "housekeeper" } })).json;
+		const fresh = await newPhone("Okay's phone");
+		expect((await call("POST", "/api/auth/pin/create", { installation: fresh.installation, body: { code: code.code, pin: "2468" } })).status).toBe(200);
+		const mine = async (who = auth) => ((await call("GET", "/api/admin/notifications", who)).json.notifications as any[]).find((n) => n.id === fresh.installationId);
+		expect(await mine()).toMatchObject({ acknowledgedAt: null, revokedAt: null });
+
+		// another hotel's admin cannot answer it
+		const annexPhone = await boundPhone("p2");
+		const other = { installation: annexPhone.installation, token: await adminOn(annexPhone, { bind: "p2", admin: OTHER_ADMIN }) };
+		expect((await call("POST", `/api/admin/notifications/${fresh.installationId}/ok`, other)).status).toBe(404);
+		expect((await call("POST", "/api/admin/notifications/inst_nope/ok", auth)).status).toBe(404);
+
+		const ok = await call("POST", `/api/admin/notifications/${fresh.installationId}/ok`, auth);
+		expect(ok.status).toBe(200);
+		expect(endpoints.acknowledgeAdminNotification.response.safeParse(ok.json).success).toBe(true);
+		expect(ok.json.notification.acknowledgedAt).toBeGreaterThan(0);
+		expect(ok.json.notification.revokedAt).toBeNull();
+		// it is stored: a second admin login on another phone sees it answered, and Ok again changes nothing
+		const elsewhere = await boundPhone("p1");
+		const second = { installation: elsewhere.installation, token: await adminOn(elsewhere, { bind: "p1" }) };
+		expect((await mine(second)).acknowledgedAt).toBe(ok.json.notification.acknowledgedAt);
+		expect((await call("POST", `/api/admin/notifications/${fresh.installationId}/ok`, second)).json.notification.acknowledgedAt).toBe(ok.json.notification.acknowledgedAt);
+		const row = await db().query.installationProperties.findFirst({ where: (t, { eq }) => eq(t.installationId, fresh.installationId) });
+		expect(row).toMatchObject({ acknowledgedByAdminId: "a1", revokedAt: null });
+		// the phone still works, and can still be revoked
+		expect((await pin(fresh, person.id, "2468")).status).toBe(200);
+		const revoked = await call("POST", `/api/admin/notifications/${fresh.installationId}/revoke`, auth);
+		expect(revoked.json.notification.revokedAt).toBeGreaterThan(0);
+		expect((await pin(fresh, person.id, "2468")).json.error.code).toBe("PHONE_NOT_BOUND");
+		// Ok on a revoked one is a no-op
+		expect((await call("POST", `/api/admin/notifications/${fresh.installationId}/ok`, auth)).json.notification.acknowledgedAt).toBe(ok.json.notification.acknowledgedAt);
+
+		// the same phone set up again by a new code: a new, unanswered notification
+		const again = (await call("POST", `/api/staff/${person.id}/codes`, auth)).json.code;
+		expect((await call("POST", "/api/auth/pin/create", { installation: fresh.installation, body: { code: again.code, pin: "9753" } })).status).toBe(200);
+		expect(await mine()).toMatchObject({ acknowledgedAt: null, revokedAt: null });
+	});
+
+	it("Review codes: lists every code of the hotel with its state, and an unused code can be revoked", async () => {
+		const { auth, phone } = await adminAuth();
+		const { staff: person, code } = (await call("POST", "/api/staff", { ...auth, body: { name: "Una Unused", role: "housekeeper" } })).json;
+		const codes = async (who = auth) => (await call("GET", "/api/admin/codes", who)).json.codes as any[];
+		const listed = await call("GET", "/api/admin/codes", auth);
+		expect(listed.status).toBe(200);
+		expect(endpoints.adminCodes.response.safeParse(listed.json).success).toBe(true);
+		// newest first, and nothing of the code itself or its hash
+		expect(listed.json.codes[0]).toMatchObject({ staff: { id: person.id, name: "Una Unused" }, purpose: "first_login", state: "unused", issuedBy: "Winston", usedAt: null, revokedAt: null, boundPhone: false, phoneStillBound: false, pinFromThisCode: false, canRevoke: true });
+		expect(JSON.stringify(listed.json)).not.toContain(code.code.replace("-", ""));
+		expect(JSON.stringify(listed.json)).not.toMatch(/hash/i);
+		const id = listed.json.codes[0].id;
+
+		// only this hotel's
+		const annexPhone = await boundPhone("p2");
+		const other = { installation: annexPhone.installation, token: await adminOn(annexPhone, { bind: "p2", admin: OTHER_ADMIN }) };
+		expect((await codes(other)).some((c) => c.id === id)).toBe(false);
+		expect((await call("POST", `/api/admin/codes/${id}/revoke`, other)).status).toBe(404);
+		expect((await call("POST", "/api/admin/codes/code_nope/revoke", auth)).status).toBe(404);
+
+		const revoked = await call("POST", `/api/admin/codes/${id}/revoke`, auth);
+		expect(revoked.status).toBe(200);
+		expect(endpoints.revokeAdminCode.response.safeParse(revoked.json).success).toBe(true);
+		expect(revoked.json.code).toMatchObject({ id, state: "revoked", canRevoke: false });
+		expect(revoked.json.code.revokedAt).toBeGreaterThan(0);
+		// it no longer works, on a bound phone or an unbound one, and the person is told why
+		const fresh = await newPhone();
+		for (const who of [phone, fresh]) {
+			const checked = await call("POST", "/api/auth/code", { installation: who.installation, body: { code: code.code } });
+			expect(checked.status).toBe(409);
+			expect(checked.json.error.code).toBe("CODE_REVOKED");
+			expect((await call("POST", "/api/auth/pin/create", { installation: who.installation, body: { code: code.code, pin: "1234" } })).json.error.code).toBe("CODE_REVOKED");
+		}
+		// the account is kept, without a PIN and without a usable code
+		const staffList = (await call("GET", "/api/admin/staff", auth)).json.staff as any[];
+		expect(staffList.find((s) => s.id === person.id)).toMatchObject({ hasPin: false, activeCode: null });
+		// revoking again changes nothing
+		expect((await call("POST", `/api/admin/codes/${id}/revoke`, auth)).json.code.revokedAt).toBe(revoked.json.code.revokedAt);
+
+		// an expired, unused code is already dead: nothing to revoke
+		const late = (await call("POST", `/api/staff/${person.id}/codes`, auth)).json;
+		await db().update(staffCodes).set({ expiresAt: Date.now() - 1 }).where(eq(staffCodes.codeHash, (await db().select().from(staffCodes).where(eq(staffCodes.staffId, person.id))).find((r) => r.revokedAt === null)!.codeHash));
+		const expired = (await codes()).find((c) => c.staff.id === person.id && c.state === "expired");
+		expect(expired).toMatchObject({ canRevoke: false });
+		expect((await call("POST", `/api/admin/codes/${expired.id}/revoke`, auth)).json.error.code).toBe("CODE_EXPIRED");
+		expect(late.code.purpose).toBe("first_login");
+	});
+
+	it("Review codes: revoking a used code removes the PIN it created, signs the person off and unbinds the phone it set up", async () => {
+		const { auth } = await adminAuth();
+		const { staff: person, code } = (await call("POST", "/api/staff", { ...auth, body: { name: "Rhea Revoked", role: "housekeeper" } })).json;
+		const codesOf = async () => ((await call("GET", "/api/admin/codes", auth)).json.codes as any[]).filter((c) => c.staff.id === person.id);
+		const hotelsOf = async (who: { installation: string }) => (await call("GET", "/api/installations/me/properties", { installation: who.installation })).json.properties.map((p: any) => p.id);
+		const fresh = await newPhone("Rhea's phone");
+		const signedOn = await call("POST", "/api/auth/pin/create", { installation: fresh.installation, body: { code: code.code, pin: "2468" } });
+		expect(signedOn.status).toBe(200);
+		// a second session of the same person on a phone the admin bound
+		const bound = await boundPhone("p1");
+		const second = await pin(bound, person.id, "2468");
+		expect(second.status).toBe(200);
+
+		const [used] = await codesOf();
+		expect(used).toMatchObject({ state: "used", boundPhone: true, phoneStillBound: true, pinFromThisCode: true, canRevoke: true });
+		expect(used.usedAt).toBeGreaterThan(0);
+
+		const revoked = await call("POST", `/api/admin/codes/${used.id}/revoke`, auth);
+		expect(revoked.status).toBe(200);
+		expect(revoked.json.code).toMatchObject({ state: "revoked", boundPhone: true, phoneStillBound: false, pinFromThisCode: false, canRevoke: false });
+		// the PIN is gone and every session of the person has ended
+		expect((await db().query.staff.findFirst({ where: (t, { eq }) => eq(t.id, person.id) }))?.pinHash).toBeNull();
+		expect((await pin(bound, person.id, "2468")).json.error.code).toBe("PIN_NOT_SET");
+		expect((await call("GET", "/api/auth/me", { installation: bound.installation, token: second.json.session.token })).status).toBe(401);
+		expect((await call("GET", "/api/auth/me", { installation: fresh.installation, token: signedOn.json.session.token })).status).toBe(401);
+		// the phone it set up is unbound, and the notification shows that
+		expect(await hotelsOf(fresh)).toEqual([]);
+		expect(await hotelsOf(bound)).toEqual(["p1"]);
+		const note = ((await call("GET", "/api/admin/notifications", auth)).json.notifications as any[]).find((n) => n.id === fresh.installationId);
+		expect(note.revokedAt).toBeGreaterThan(0);
+		// the account is kept and can be given a new code
+		const staffList = (await call("GET", "/api/admin/staff", auth)).json.staff as any[];
+		expect(staffList.find((s) => s.id === person.id)).toMatchObject({ name: "Rhea Revoked", hasPin: false });
+		expect((await call("POST", `/api/staff/${person.id}/codes`, auth)).json.code.purpose).toBe("first_login");
+	});
+
+	it("Review codes: revoking an older used code keeps a PIN that a later code created, and only unbinds the phone the older code set up", async () => {
+		const { auth } = await adminAuth();
+		const { staff: person, code } = (await call("POST", "/api/staff", { ...auth, body: { name: "Nell Newer", role: "housekeeper" } })).json;
+		const codesOf = async () => ((await call("GET", "/api/admin/codes", auth)).json.codes as any[]).filter((c) => c.staff.id === person.id);
+		const hotelsOf = async (who: { installation: string }) => (await call("GET", "/api/installations/me/properties", { installation: who.installation })).json.properties.map((p: any) => p.id);
+		const fresh = await newPhone("Nell's phone");
+		expect((await call("POST", "/api/auth/pin/create", { installation: fresh.installation, body: { code: code.code, pin: "2468" } })).status).toBe(200);
+		// a later reset code, used on a phone the admin bound, replaces the PIN
+		const reset = (await call("POST", `/api/staff/${person.id}/codes`, auth)).json.code;
+		const bound = await boundPhone("p1");
+		const later = await call("POST", "/api/auth/pin/create", { installation: bound.installation, body: { propertyId: "p1", code: reset.code, pin: "1357" } });
+		expect(later.status).toBe(200);
+
+		const [newer, older] = await codesOf();
+		expect(newer).toMatchObject({ purpose: "pin_reset", state: "used", boundPhone: false, pinFromThisCode: true });
+		expect(older).toMatchObject({ purpose: "first_login", state: "used", boundPhone: true, phoneStillBound: true, pinFromThisCode: false, canRevoke: true });
+
+		expect((await call("POST", `/api/admin/codes/${older.id}/revoke`, auth)).json.code).toMatchObject({ state: "revoked", phoneStillBound: false });
+		// the newer PIN and the session it opened are untouched
+		expect((await pin(bound, person.id, "1357")).status).toBe(200);
+		expect((await call("GET", "/api/auth/me", { installation: bound.installation, token: later.json.session.token })).status).toBe(200);
+		// only the phone the older code set up is gone
+		expect(await hotelsOf(fresh)).toEqual([]);
+		expect(await hotelsOf(bound)).toEqual(["p1"]);
+		// and the newer code can still be revoked, which now does remove the PIN
+		expect((await call("POST", `/api/admin/codes/${newer.id}/revoke`, auth)).json.code.state).toBe("revoked");
+		expect((await pin(bound, person.id, "1357")).json.error.code).toBe("PIN_NOT_SET");
 	});
 
 	it("refuses unknown and expired codes", async () => {

@@ -86,7 +86,8 @@ export function bindStatement(installationId: string, propertyId: string, adminI
 		.values({ installationId, propertyId, boundByAdminId: adminId, boundByCodeStaffId: byCodeOfStaffId, boundAt: now, revokedAt: null })
 		.onConflictDoUpdate({
 			target: [installationProperties.installationId, installationProperties.propertyId],
-			set: { boundByAdminId: adminId, boundByCodeStaffId: byCodeOfStaffId, boundAt: now, revokedAt: null },
+			// a new binding is a new notification (or none): an earlier "Ok" does not carry over
+			set: { boundByAdminId: adminId, boundByCodeStaffId: byCodeOfStaffId, boundAt: now, revokedAt: null, acknowledgedAt: null, acknowledgedByAdminId: null },
 		});
 }
 
@@ -106,7 +107,7 @@ export async function shiftsByStaff(staffIds: string[], serviceDate: string): Pr
 	return out;
 }
 
-export function toAdminStaff(row: StaffRow, shift: ShiftRow | null | undefined, demoNow: number, code: StaffCodeRow | null | undefined): AdminStaff {
+export function toAdminStaff(row: StaffRow, shift: ShiftRow | null | undefined, demoNow: number, code: Pick<StaffCodeRow, "purpose" | "expiresAt"> | null | undefined): AdminStaff {
 	return {
 		...toStaffPublic(row, shift, demoNow),
 		status: row.status,
@@ -125,7 +126,7 @@ export async function activeCodesByStaff(staffIds: string[]): Promise<Map<string
 		const rows = await db()
 			.select()
 			.from(staffCodes)
-			.where(and(inArray(staffCodes.staffId, staffIds.slice(i, i + 90)), isNull(staffCodes.usedAt), gt(staffCodes.expiresAt, now)))
+			.where(and(inArray(staffCodes.staffId, staffIds.slice(i, i + 90)), isNull(staffCodes.usedAt), isNull(staffCodes.revokedAt), gt(staffCodes.expiresAt, now)))
 			.orderBy(asc(staffCodes.createdAt));
 		for (const row of rows) out.set(row.staffId, row);
 	}
@@ -160,7 +161,7 @@ export async function planStaffCode(staffId: string, purpose: StaffCodePurpose, 
 	const plain = randomCode();
 	const expiresAt = now + STAFF_CODE_TTL_MS;
 	return {
-		row: { id: randomId("code"), staffId, purpose, codeHash: await codeHash(plain), expiresAt, usedAt: null, issuedByAdminId, createdAt: now },
+		row: { id: randomId("code"), staffId, purpose, codeHash: await codeHash(plain), expiresAt, usedAt: null, issuedByAdminId, revokedAt: null, revokedByAdminId: null, boundInstallationId: null, setPinHash: null, createdAt: now },
 		issued: { code: formatCode(plain), purpose, expiresAt },
 	};
 }

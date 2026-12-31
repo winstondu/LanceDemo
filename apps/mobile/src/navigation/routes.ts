@@ -42,6 +42,10 @@ export const routes = {
   adminReview: (code: string) => `/admin/review?code=${p(code)}` as Href,
   adminStaff: "/admin/staff" as Href,
   adminNewStaff: "/admin/new-staff" as Href,
+  /** The bell: phones that a staff code set up, each answered with Ok or Revoke. */
+  adminNotifications: "/admin/notifications" as Href,
+  /** "Review codes": every code issued at the hotel, with Revoke. */
+  adminCodes: "/admin/codes" as Href,
 
   // staff session
   /** My work tab (app-work). */

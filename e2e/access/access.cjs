@@ -489,7 +489,8 @@ const groups = {
 
 	/**
 	 * [C7] [C8] [C9] "I have a code" on an unbound phone. A code from an admin needs no approval:
-	 * the PIN is created, the phone is bound, and the admin is only told, with a way to revoke.
+	 * the PIN is created, the phone is bound, and the admin is only told (the bell), and answers
+	 * with Ok or Revoke. [C11] [C12] [C13] "Review codes": every code issued, and revoking them.
 	 */
 	async bindcode(ctx) {
 		const admin = await phone();
@@ -511,9 +512,51 @@ const groups = {
 			await enterPin(page, pin);
 			await seen(page, "tab-work");
 		};
-		const notificationCards = () => admin.locator('[data-testid^="admin-notification-staff"]:visible').count();
+		const count = (page, testId) => page.locator(`${id(testId)}:visible`).count();
+		/** The number on the bell, or 0 when there is no badge. Waits for `expected` to show. */
+		const bell = async (expected) => {
+			await admin
+				.waitForFunction(
+					(n) => {
+						const badges = [...document.querySelectorAll('[data-testid="admin-bell-count"]')].filter((el) => el.offsetParent !== null);
+						return (badges.length === 0 ? 0 : Number(badges.at(-1).textContent)) === n;
+					},
+					expected,
+					{ timeout: 15_000 },
+				)
+				.catch(() => {});
+			return (await count(admin, "admin-bell-count")) === 0 ? 0 : Number(await text(admin, "admin-bell-count"));
+		};
+		const backToPanel = async () => {
+			await tap(admin, "header-back");
+			await seen(admin, "admin-panel");
+		};
+		const hotelsOf = (page) =>
+			page.evaluate(async () => {
+				const { installationId, secret } = window.__lance.phone().installation;
+				const response = await fetch("/api/installations/me/properties", { headers: { "X-Lance-Installation": `${installationId}.${secret}` } });
+				return (await response.json()).properties.map((p) => p.id);
+			});
+		/** "I have a code" on a brand-new, unbound phone, through to signed on. */
+		const setUpWithCode = async (code, pin) => {
+			const page = await phone();
+			await tap(page, "bind-new-property");
+			await tap(page, "bind-code");
+			await fill(page, "bind-code-input", code);
+			await tap(page, "bind-code-submit");
+			await seen(page, "create-pin");
+			await createPin(page, pin);
+			return page;
+		};
+
 		const staffCode = await newStaff("Nora Quist");
-		ok((await admin.locator(`${id("admin-notifications")}:visible`).count()) === 0, "the admin panel starts with no notifications");
+		ok((await count(admin, "admin-bell")) === 1 && (await bell(0)) === 0, "[C9] the admin panel has a bell at the top right, with no count while there is nothing new");
+		ok((await count(admin, "admin-notifications")) === 0, "notifications are no longer listed on the panel itself");
+		await tap(admin, "admin-bell");
+		await seen(admin, "admin-notifications");
+		ok(new URL(admin.url()).pathname === "/admin/notifications" && (await count(admin, "header-back")) === 1, "[C9] the bell opens the notifications as their own screen, with a way back");
+		ok((await count(admin, "admin-notifications-empty")) === 1 && (await bodyHas(admin, "No notifications")), "an empty list says so");
+		await backToPanel();
 
 		// a wrong code is explained on the spot; nothing is bound and no request is made
 		const fresh = await phone();
@@ -524,7 +567,7 @@ const groups = {
 		await fill(fresh, "bind-code-input", "ABCDEFGH");
 		await tap(fresh, "bind-code-submit");
 		ok(await bodyHas(fresh, "That code isn't recognised."), "[C8] a wrong code is explained on the code screen");
-		ok((await fresh.locator(`${id("request-code")}:visible`).count()) === 0, "no request code is shown: there is nothing to approve");
+		ok((await count(fresh, "request-code")) === 0, "no request code is shown: there is nothing to approve");
 
 		// [C7] the right code is checked at once, but checking alone binds nothing
 		await fill(fresh, "bind-code-input", staffCode);
@@ -533,14 +576,9 @@ const groups = {
 		await seen(fresh, "create-pin");
 		ok((await bodyHas(fresh, "Welcome, Nora")) && (await bodyHas(fresh, `This phone will be set up for ${ctx.hotel.name}.`)), "[C8] the code is checked at once: it names the person and the hotel");
 		await shot(fresh, "access-51-bind-code-create-pin");
-		const hotelsOf = (page) =>
-			page.evaluate(async () => {
-				const { installationId, secret } = window.__lance.phone().installation;
-				const response = await fetch("/api/installations/me/properties", { headers: { "X-Lance-Installation": `${installationId}.${secret}` } });
-				return (await response.json()).properties.map((p) => p.id);
-			});
 		ok((await hotelsOf(fresh)).length === 0, "[C7] checking a code alone does not bind the phone");
-		ok((await notificationCards()) === 0, "[C7] and the admin is not told yet");
+		await admin.waitForTimeout(6500);
+		ok((await bell(0)) === 0, "[C7] and the admin is not told yet");
 
 		// creating the PIN binds the phone and signs on, with no admin action
 		await createPin(fresh, "2468");
@@ -548,11 +586,8 @@ const groups = {
 		ok(nora.name === "Nora Quist", "[C8] I have a code on an unbound phone: PIN created and signed on with no approval");
 		ok((await hotelsOf(fresh)).includes(ctx.hotel.id), "[C7] creating the PIN is what binds the phone");
 
-		// [C9] the admin is only told
-		await seen(admin, `admin-notification-${nora.id}`, 15_000);
-		ok(await bodyHas(admin, "Nora Quist set up a new phone with their code"), "[C9] the admin panel shows the notification without a refresh");
-		ok((await text(admin, "admin-notifications-new")) === "1", "[C9] it is counted as new");
-		await shot(admin, "access-52-admin-notification");
+		// [C9] the admin is only told: the bell counts it
+		ok((await bell(1)) === 1, "[C9] the bell shows 1 without a refresh");
 
 		// a code used on a phone that is already bound tells nobody
 		const otherCode = await newStaff("Omar Reyes");
@@ -564,18 +599,54 @@ const groups = {
 		await seen(bound, "create-pin");
 		await createPin(bound, "1357");
 		await admin.waitForTimeout(6500);
-		ok((await notificationCards()) === 1, "[C9] a code used on an already-bound phone produces no notification");
+		ok((await bell(1)) === 1, "[C9] a code used on an already-bound phone produces no notification");
+
+		// a second new phone, to have one notification for Ok and one for Revoke
+		const piaCode = await newStaff("Pia Stone");
+		const piaPhone = await setUpWithCode(piaCode, "8642");
+		const pia = (await phoneState(piaPhone)).session.staff;
+		ok((await bell(2)) === 2, "[C9] a second phone set up with a code makes it 2");
+		await shot(admin, "access-52-admin-panel-bell");
+		ok((await count(admin, "admin-approve")) === 1 && (await count(admin, "admin-new-staff")) === 1 && (await count(admin, "admin-staff")) === 1 && (await count(admin, "admin-codes-open")) === 1, "[C11] Review codes is the fourth action on the panel");
+
+		// the list: newest first, each with Ok and Revoke
+		await tap(admin, "admin-bell");
+		await seen(admin, `admin-notification-${nora.id}`);
+		const order = await admin.$$eval('[data-testid^="admin-notification-staff"]', (els) => els.filter((el) => el.offsetParent !== null).map((el) => el.dataset.testid.replace("admin-notification-", "")));
+		ok(order.length === 2 && order[0] === pia.id && order[1] === nora.id, "[C9] the list names each phone set up with a code, newest first", JSON.stringify(order));
+		ok((await bodyHas(admin, "Nora Quist set up a new phone with their code")) && (await bodyHas(admin, "Pia Stone set up a new phone with their code")), "[C9] each says who and that no approval was needed");
+		ok((await count(admin, `admin-notification-ok-${nora.id}`)) === 1 && (await count(admin, `admin-notification-revoke-${nora.id}`)) === 1, "[C9] each has Ok and Revoke");
+		await shot(admin, "access-53-notifications-list");
+
+		// Ok: seen and fine. It stays listed, quieter; the phone keeps working; Revoke stays possible
+		await tap(admin, `admin-notification-ok-${pia.id}`);
+		await admin.locator(`${id(`admin-notification-ok-${pia.id}`)}:visible`).waitFor({ state: "detached", timeout: 10_000 }).catch(() => {});
+		ok((await count(admin, `admin-notification-ok-${pia.id}`)) === 0 && (await admin.locator(`${id(`admin-notification-${pia.id}`)}:visible`).innerText()).includes("Ok'd"), "[C9] Ok marks it as Ok'd and removes the Ok button");
+		ok((await count(admin, `admin-notification-revoke-${pia.id}`)) === 1, "[C9] an Ok'd notification can still be revoked");
+		ok((await phoneState(piaPhone)).session?.staff.id === pia.id && (await hotelsOf(piaPhone)).includes(ctx.hotel.id), "[C9] Ok changes nothing on the phone");
 
 		// Revoke: the phone goes back to the first screen without the hotel
 		await tap(admin, `admin-notification-revoke-${nora.id}`);
 		await seen(admin, "admin-revoke-sheet");
-		await shot(admin, "access-53-revoke-confirm");
+		await shot(admin, "access-53b-revoke-phone-confirm");
 		await tap(admin, "admin-revoke-confirm");
 		await seen(fresh, "first-screen", 15_000);
 		await fresh.locator(`${id(`property-${ctx.hotel.id}`)}:visible`).waitFor({ state: "detached", timeout: 15_000 }).catch(() => {});
-		ok((await fresh.locator(`${id(`property-${ctx.hotel.id}`)}:visible`).count()) === 0 && (await hotelsOf(fresh)).length === 0, "[C9] Revoke sends that phone back to the first screen with no hotel");
-		ok((await bodyHas(admin, "Revoked")) && (await admin.locator(`${id(`admin-notification-revoke-${nora.id}`)}:visible`).count()) === 0, "[C9] the notification shows as revoked and the action is gone");
-		await shot(admin, "access-54-notification-revoked");
+		ok((await count(fresh, `property-${ctx.hotel.id}`)) === 0 && (await hotelsOf(fresh)).length === 0, "[C9] Revoke sends that phone back to the first screen with no hotel");
+		ok((await admin.locator(`${id(`admin-notification-${nora.id}`)}:visible`).innerText()).includes("Revoked") && (await count(admin, `admin-notification-revoke-${nora.id}`)) === 0 && (await count(admin, `admin-notification-ok-${nora.id}`)) === 0, "[C9] the notification shows as revoked and has no actions");
+		await shot(admin, "access-54-notifications-okd-and-revoked");
+		await backToPanel();
+		ok((await bell(0)) === 0, "[C9] with one Ok'd and one revoked, the bell has no count");
+
+		// Ok is kept on the server: a second admin login on another phone sees no count either
+		const secondAdmin = await phone();
+		await bindAsAdmin(secondAdmin, ctx.hotel.id);
+		await secondAdmin.waitForTimeout(1500);
+		ok((await count(secondAdmin, "admin-bell")) === 1 && (await count(secondAdmin, "admin-bell-count")) === 0, "[C9] Ok is stored on the server: another admin login shows no count");
+		await tap(secondAdmin, "admin-bell");
+		await seen(secondAdmin, `admin-notification-${pia.id}`);
+		ok((await secondAdmin.locator(`${id(`admin-notification-${pia.id}`)}:visible`).innerText()).includes("Ok'd"), "[C9] and lists it as Ok'd");
+
 		// the account and the PIN stay: Nora signs on from the other bound phone
 		await bound.evaluate(() => window.__lance.clearSession());
 		await seen(bound, "first-screen");
@@ -586,6 +657,100 @@ const groups = {
 		await enterPin(bound, "2468");
 		await seen(bound, "tab-work");
 		ok((await phoneState(bound)).session.staff.id === nora.id, "[C9] the account and its PIN stay after the phone is revoked");
+
+		// ───── Review codes ─────
+		const quinnCode = await newStaff("Quinn Vale");
+		await tap(admin, "admin-codes-open");
+		await seen(admin, "admin-codes");
+		ok(new URL(admin.url()).pathname === "/admin/codes" && (await count(admin, "header-back")) === 1, "[C11] Review codes opens as its own screen, with a way back");
+		const rows = () =>
+			admin.$$eval('[data-testid^="admin-code-person-"]', (els) =>
+				els
+					.filter((el) => el.offsetParent !== null)
+					.map((el) => {
+						const codeId = el.dataset.testid.replace("admin-code-person-", "");
+						const card = document.querySelector(`[data-testid="admin-code-${codeId}"]`);
+						return {
+							id: codeId,
+							name: el.textContent.trim(),
+							state: document.querySelector(`[data-testid="admin-code-state-${codeId}"]`).textContent.trim(),
+							detail: document.querySelector(`[data-testid="admin-code-detail-${codeId}"]`).textContent.trim(),
+							all: card.textContent,
+							canRevoke: document.querySelector(`[data-testid="admin-code-revoke-${codeId}"]`) !== null,
+						};
+					}),
+			);
+		const row = async (name) => (await rows()).find((r) => r.name === name);
+		const listed = await rows();
+		ok(listed.map((r) => r.name).join(", ") === "Quinn Vale, Pia Stone, Omar Reyes, Nora Quist", "[C11] every code issued at the hotel is listed, newest first", listed.map((r) => r.name).join(", "));
+		ok(listed[0].state === "Unused" && /expires in 7 days/.test(listed[0].detail) && /First sign-on code/.test(listed[0].all) && /Issued .* by /.test(listed[0].all), "[C11] an unused code shows its purpose, who issued it and when it expires", JSON.stringify(listed[0]));
+		ok(listed[1].state === "Used" && /set up a new phone/.test(listed[1].detail) && listed[2].state === "Used" && !/set up a new phone/.test(listed[2].detail), "[C11] a used code says when, and whether it set up a new phone", JSON.stringify(listed.slice(1, 3)));
+		const page = await admin.locator(id("admin-codes")).innerText();
+		ok(![staffCode, otherCode, piaCode, quinnCode].some((code) => page.includes(code) || page.includes(code.replace("-", ""))), "[C11] the codes themselves are never shown");
+		ok(listed.every((r) => r.canRevoke), "[C11] unused and used codes can be revoked");
+		await shot(admin, "access-55-review-codes");
+
+		// [C12] an unused code: it stops working, and the person is told why
+		const quinn = await row("Quinn Vale");
+		await tap(admin, `admin-code-revoke-${quinn.id}`);
+		await seen(admin, "admin-code-revoke-sheet");
+		ok((await bodyHas(admin, "The code stops working.")) && (await bodyHas(admin, "Quinn's account is kept.")), "[C12] the confirmation says the code stops working and the account is kept");
+		await shot(admin, "access-56-revoke-unused-confirm");
+		await tap(admin, "admin-code-revoke-confirm");
+		await admin.locator(`${id(`admin-code-revoke-${quinn.id}`)}:visible`).waitFor({ state: "detached", timeout: 10_000 }).catch(() => {});
+		const quinnAfter = await row("Quinn Vale");
+		ok(quinnAfter.state === "Revoked" && !quinnAfter.canRevoke && /never used/.test(quinnAfter.detail), "[C12] the code shows as revoked and cannot be revoked again", JSON.stringify(quinnAfter));
+		const late = await phone();
+		await tap(late, "bind-new-property");
+		await tap(late, "bind-code");
+		await fill(late, "bind-code-input", quinnCode);
+		await tap(late, "bind-code-submit");
+		ok((await bodyHas(late, "That code was revoked. Ask an admin for a new one.")) && (await count(late, "create-pin")) === 0, "[C12] a revoked code is refused on the code screen, with the reason");
+		ok((await hotelsOf(late)).length === 0, "[C12] and the phone stays unbound");
+		await shot(late, "access-57-revoked-code-refused");
+
+		// [C13] a used code: the PIN it created and the phone it set up are taken back
+		const piaRow = await row("Pia Stone");
+		await tap(admin, `admin-code-revoke-${piaRow.id}`);
+		await seen(admin, "admin-code-revoke-sheet");
+		ok(
+			(await bodyHas(admin, "The PIN Pia created with this code is removed, and Pia is signed off everywhere.")) &&
+				(await bodyHas(admin, `The phone this code set up is removed from ${ctx.hotel.name} and signed off.`)) &&
+				(await bodyHas(admin, "Pia's account is kept.")),
+			"[C13] the confirmation for a used code says exactly what is undone",
+		);
+		await shot(admin, "access-58-revoke-used-confirm");
+		await tap(admin, "admin-code-revoke-confirm");
+		await seen(piaPhone, "first-screen", 15_000);
+		await piaPhone.locator(`${id(`property-${ctx.hotel.id}`)}:visible`).waitFor({ state: "detached", timeout: 15_000 }).catch(() => {});
+		ok((await phoneState(piaPhone)).session === null && (await hotelsOf(piaPhone)).length === 0, "[C13] revoking a used code signs the person off and removes the hotel from the phone it set up");
+		const piaAfter = await row("Pia Stone");
+		ok(piaAfter.state === "Revoked" && !piaAfter.canRevoke && /had been used and set up a new phone/.test(piaAfter.detail), "[C13] the code shows as revoked, and what it had done", JSON.stringify(piaAfter));
+		await shot(admin, "access-59-review-codes-after");
+		// the PIN is gone: on a bound phone Pia is asked for a code again; the account is still listed
+		await bound.evaluate(() => window.__lance.clearSession());
+		await seen(bound, "first-screen");
+		await tap(bound, `property-${ctx.hotel.id}`);
+		await tap(bound, `staff-${pia.id}`);
+		await tap(bound, "continue-as");
+		// someone without a PIN is taken straight to "I have a code"
+		await seen(bound, "code-entry");
+		ok((await count(bound, "pin-entry")) === 0 && (await phoneState(bound)).session === null, "[C13] the PIN it created is removed: the account is kept, and Pia is asked for a new code instead of a PIN");
+		// and the notification about that phone now reads Revoked
+		await backToPanel();
+		await tap(admin, "admin-bell");
+		await seen(admin, `admin-notification-${pia.id}`);
+		ok((await admin.locator(`${id(`admin-notification-${pia.id}`)}:visible`).innerText()).includes("Revoked"), "[C13] the notification about that phone shows as revoked");
+
+		// Nora's code was used and its phone already revoked; a later PIN would be kept. Her PIN is still from this code.
+		await backToPanel();
+		await tap(admin, "admin-codes-open");
+		await seen(admin, "admin-codes");
+		const noraRow = await row("Nora Quist");
+		await tap(admin, `admin-code-revoke-${noraRow.id}`);
+		await seen(admin, "admin-code-revoke-sheet");
+		ok(await bodyHas(admin, "The phone this code set up has already been removed."), "[C13] a code whose phone was already revoked says so");
+		await tap(admin, "sheet-close").catch(() => admin.keyboard.press("Escape"));
 	},
 
 	/** [B7] in software: a second browser whose fake camera films the QR code on the requester's screen. */

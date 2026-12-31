@@ -17,7 +17,7 @@ Open the app in two or more browser tabs. Nothing is stored in the browser, so e
 2. **Assign on the map:** sign on as Jordan, open the map, tap **Assign**, pick Priya and tap room 207. Her workload updates, and limits are enforced with a "Can't assign" reason.
 3. **Do the work:** in another tab, sign on as Priya. Room 207 is in My work; start and complete the clean, and Jordan's map updates live.
 4. **Join as new staff:** on a fresh tab, choose **Bind a new property**, then **Sign up and bind this phone**. Show the request code to the admin, who approves it under **Approve a request**; then create a PIN.
-5. **Use a code from the admin:** the admin creates the account first and passes on a code. On any tab, bound or not, the new person chooses **I have a code** and creates a PIN; no approval is needed. If that set up a new phone, the admin panel shows a notification with **Revoke**.
+5. **Use a code from the admin:** the admin creates the account first and passes on a code. On any tab, bound or not, the new person chooses **I have a code** and creates a PIN; no approval is needed. If that set up a new phone, the bell on the admin panel shows a notification to answer with **Ok** or **Revoke**. Under **Review codes** the admin sees every code issued and can revoke any of them.
 
 Everyone shares the same data. **Reset demo** in the app's Demo menu, or the admin console, puts it back.
 

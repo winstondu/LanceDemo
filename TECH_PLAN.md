@@ -11,7 +11,7 @@ The sections below describe what was built. These parts changed from the plan:
 | Installation and session in `localStorage`; `?phone=2` for a second phone in one browser | Memory only. Every tab is its own phone, and a reload gives a new one | Requested, so that two tabs work side by side with no stored data |
 | No admin site | A demo admin console at https://lance-admin.winstondu.com, on the same Worker | Requested |
 | Data in D1 | The same tables in the SQLite storage of one Durable Object, `DatabaseDO` | D1's free allowance of 100,000 written rows a day ran out during testing, and nothing could be saved |
-| A staff code approves the person only; an unbound phone still needs an approved phone request | A staff code needs no further approval. Used on an unbound phone, it binds the phone when the PIN is created, and the hotel's admins get a notification with a Revoke action | Requested: the code is issued by an admin and already expires |
+| A staff code approves the person only; an unbound phone still needs an approved phone request | A staff code needs no further approval. Used on an unbound phone, it binds the phone when the PIN is created, and the hotel's admins get a notification (behind a bell) with Ok and Revoke actions. Admins can also review every code issued and revoke any of them | Requested: the code is issued by an admin and already expires |
 | Whether password hashing fits the CPU limit was to be measured | PBKDF2-HMAC-SHA-256 with 100,000 iterations, run in Durable Objects | In the Worker, sign-ins failed at random with CPU limit errors |
 
 ## Goal
@@ -148,7 +148,8 @@ IDs are text, and times are UTC in milliseconds. Every operational table has a `
 | `sessions` | `token_hash`, `installation_id`, `property_id`, `staff_id` or `admin_id`, `expires_at` |
 | `access_requests` | `id`, `installation_id`, `wants_phone`, `wants_user`, `name`, `role`, `code_hash`, `code_expires_at`, `status`, `reviewed_property_id`, `reviewed_by`, `phone_decision`, `user_decision` |
 | `staff_codes` | `id`, `staff_id`, `purpose` (`first_login`, `pin_reset`), `code_hash`, `expires_at`, `used_at` |
-| Notifications of phones bound by a code (no table of their own: a row of `installation_properties` with `bound_by_code_staff_id` set; `staff_codes.issued_by_admin_id` records who issued the code) | The hotel, the person, the phone, when it happened, and whether the binding has since been revoked |
+| Notifications of phones bound by a code (no table of their own: a row of `installation_properties` with `bound_by_code_staff_id` set; `acknowledged_at` and `acknowledged_by_admin_id` record an admin's "Ok") | The hotel, the person, the phone, when it happened, whether an admin has Ok'd it, and whether the binding has since been revoked |
+| Added to `staff_codes` for reviewing and revoking codes | `issued_by_admin_id`, `revoked_at`, `revoked_by_admin_id`, `bound_installation_id` (the phone the code set up, if any), `set_pin_hash` (the PIN hash the code stored; while it equals the person's `pin_hash`, their PIN is still the one this code created) |
 
 ### Building
 
@@ -235,7 +236,9 @@ The seed also includes:
 
 `board` includes each worker's workload, for the Find a worker popup and the worker panel.
 
-**Staff codes work from any phone.** `POST /auth/code` checks a code and `POST /auth/pin/create` uses it up. Neither needs the phone to be bound: the server finds the person, and so the hotel, from the code itself. Checking never binds. Creating the PIN consumes the code, sets the PIN, signs the person on and, if the phone was not yet bound to that hotel, binds it and stores a notification for the hotel's admins. The admin panel lists these notifications and can revoke the phone's binding from one, which ends that phone's sessions for the hotel (`GET /admin/notifications` and `POST /admin/notifications/:id/revoke`, where the id is the phone's installation id; the panel polls the list every 5 seconds). No notification is stored when the phone was already bound.
+**Staff codes work from any phone.** `POST /auth/code` checks a code and `POST /auth/pin/create` uses it up. Neither needs the phone to be bound: the server finds the person, and so the hotel, from the code itself. Checking never binds. Creating the PIN consumes the code, sets the PIN, signs the person on and, if the phone was not yet bound to that hotel, binds it and stores a notification for the hotel's admins. The admin panel lists these notifications and can revoke the phone's binding from one, which ends that phone's sessions for the hotel (`GET /admin/notifications` and `POST /admin/notifications/:id/revoke`, where the id is the phone's installation id; the panel polls the list every 5 seconds). `POST /admin/notifications/:id/ok` records an admin's "Ok" on the server; the bell counts the notifications that are neither Ok'd nor revoked. No notification is stored when the phone was already bound.
+
+**Codes can be reviewed and revoked.** `GET /admin/codes` lists every staff code of the selected hotel with its state (unused, used, expired, revoked); the code text is never returned, because only its hash exists. `POST /admin/codes/:id/revoke` marks the code revoked. An unused code then fails with `CODE_REVOKED`. For a used code the server undoes what it granted: it removes the person's PIN and ends their sessions, but only if the PIN is still the one this code stored (compared by hash, so a PIN created later is never removed), and it revokes the binding of the phone the code set up, if that binding is still the code's. The staff account is kept.
 
 **Assignment requests state their intent.** The app decides from what the supervisor sees whether a tap means `assign` or `unassign`. If the server simply toggled, two supervisors tapping the same room for Priya would assign it and then immediately unassign it. An outdated `version` is refused with "This room just changed", and `requestId` makes retries safe.
 

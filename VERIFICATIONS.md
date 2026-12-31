@@ -6,7 +6,7 @@ The app is built and deployed: https://lance.winstondu.com, with its admin conso
 
 ## Status on 2026-12-28
 
-**The main story and the full acceptance suite pass on the deployed site, and every automated check passes on a local stack. Nothing has been tried on a real phone.** The latest change, codes that need no approval (C7, C8 and C9), passed its own checks locally and on the deployed site (17 of 17); the full acceptance suite has not been repeated since. In the per-check tables below, a Live result of "earlier" predates this last run; the acceptance suite has since passed on the current version.
+**The main story and the full acceptance suite pass on the deployed site, and every automated check passes on a local stack. Nothing has been tried on a real phone.** Codes that need no approval (C7 and C8) passed their own checks locally and on the deployed site. The latest change, the notification bell with Ok and Revoke and **Review codes** (C9 and C11 to C14), has passed locally only and is recorded as not run on the deployed site until it is deployed and checked there; the full acceptance suite has not been repeated since either change. In the per-check tables below, a Live result of "earlier" predates this last run; the acceptance suite has since passed on the current version.
 
 | Where | What ran | Result |
 |---|---|---|
@@ -130,8 +130,12 @@ Step 7 uses Priya, but the new housekeeper can be assigned rooms too: new staff 
 | C6 | Reuse a code, or use one after 7 days | Refused | P1 | API | pass | earlier (reuse only) |
 | C7 | On an unbound phone, enter a valid code but stop before creating a PIN | Checking the code alone does not bind the phone; creating the PIN does | P1 | API | pass | pass |
 | C8 | On an unbound phone, choose **Bind a new property**, then **I have a code**, enter an admin-issued code and create a PIN | The person is signed on and the phone is bound to their hotel, with no admin action. A wrong, used or expired code is explained on the code screen, and the phone stays unbound | P0 | E2E | pass | pass |
-| C9 | After C8, open the admin panel; then tap **Revoke** on the notification | The panel shows a notification naming the person and the time. Revoke sends that phone back to the first screen without the hotel; the account and PIN are kept. A code used on an already-bound phone produces no notification | P0 | E2E | pass | pass |
+| C9 | After C8, look at the admin panel; tap the bell; answer one notification with **Ok** and another with **Revoke** | The bell at the top right counts unanswered notifications without a refresh, and opens the list as its own screen, newest first. Ok marks a notification "Ok'd", takes it off the count for every admin login, and leaves the phone working and revocable. Revoke sends that phone back to the first screen without the hotel; the account and PIN are kept. A code used on an already-bound phone produces no notification | P0 | E2E | pass | not run |
 | C10 | Close the app after approval but before creating a PIN | An admin-issued code lets the person finish | P1 | E2E | pass | earlier |
+| C11 | In the admin panel, open **Review codes** | It is the fourth action. Every code issued at the hotel is listed newest first with the person, purpose, issuer and state (unused with expiry, used and whether it set up a phone, expired, revoked). The code itself is never shown | P0 | E2E | pass | not run |
+| C12 | Revoke an unused code, then enter it on an unbound phone | The confirmation says the code stops working and the account is kept. The code screen then says "That code was revoked. Ask an admin for a new one.", and the phone stays unbound | P0 | E2E | pass | not run |
+| C13 | Revoke a used code that set up a phone | The confirmation says the PIN is removed, the person signed off, and the phone removed from the hotel. The person is signed off, that phone returns to the first screen without the hotel, its notification reads Revoked, and on another phone the person is asked for a new code. The account is kept | P0 | E2E | pass | not run |
+| C14 | Revoke an older used code after a later code created a newer PIN | The newer PIN and its session are kept; only the phone the older code set up is removed | P1 | API | pass | not run |
 
 ## 4. Floor plans
 
@@ -219,7 +223,8 @@ These flows should match the original demo.
 | Status shows whether the backend works and can save changes | pass | pass |
 | Every data table opens, and the floors are drawn | pass | pass |
 | Every reset, clear and single-row action does what it says | pass | pass |
-| Notifications of phones set up with a code are listed | not run | not run |
+| Notifications of phones set up with a code are listed in Bindings, with when they were Ok'd | not run | not run |
+| Staff codes show whether a code was revoked and whether it set up a phone | not run | not run |
 | Open phones react to each reset | pass | earlier |
 
 ## Ready to share

@@ -34,6 +34,7 @@ export const queryKeys = {
   adminProperties: ["admin", "properties"] as const,
   adminStaff: (propertyId: string | null) => ["admin", "staff", propertyId] as const,
   adminNotifications: (propertyId: string | null) => ["admin", "notifications", propertyId] as const,
+  adminCodes: (propertyId: string | null) => ["admin", "codes", propertyId] as const,
   floors: (propertyId: string) => ["property", propertyId, "floors"] as const,
   /** Plans never change while the demo data stands; cached until a reset. */
   floorPlan: (floorId: string) => ["floor", floorId, "plan"] as const,
