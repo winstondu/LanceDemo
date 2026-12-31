@@ -1,7 +1,7 @@
 /** OWNER: app-access. "Enter your PIN" (frames/03). Signs on at the fourth digit; five wrong PINs lock the account. */
 import { useMutation } from "@tanstack/react-query";
 import { useLocalSearchParams, useRouter } from "expo-router";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { ActivityIndicator, View } from "react-native";
 import { api, describeError, isApiError, queryClient, queryKeys } from "@/api";
 import { routes } from "@/navigation/routes";
@@ -20,6 +20,12 @@ export default function PinEntry() {
   const query = usePropertyStaff(propertyId);
   const person = query.data?.staff.find((s) => s.id === staffId);
   const [pin, setPin] = useState("");
+  // The list may have been a moment old when the name was tapped (a PIN can be removed from another
+  // phone, by an admin revoking the code it was created with). Someone without a PIN needs a code.
+  const withoutPin = person !== undefined && !person.hasPin && !person.locked;
+  useEffect(() => {
+    if (withoutPin) router.replace(routes.code(propertyId));
+  }, [withoutPin]);
 
   const login = useMutation({
     mutationFn: (value: string) => api("pinLogin", { body: { propertyId, staffId, pin: value } }),

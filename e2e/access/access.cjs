@@ -681,6 +681,8 @@ const groups = {
 					}),
 			);
 		const row = async (name) => (await rows()).find((r) => r.name === name);
+		// wait for the list to arrive (the live site answers later than a local stack)
+		await admin.locator('[data-testid^="admin-code-person-"]:visible').nth(3).waitFor({ timeout: 15_000 }).catch(() => {});
 		const listed = await rows();
 		ok(listed.map((r) => r.name).join(", ") === "Quinn Vale, Pia Stone, Omar Reyes, Nora Quist", "[C11] every code issued at the hotel is listed, newest first", listed.map((r) => r.name).join(", "));
 		ok(listed[0].state === "Unused" && /expires in 7 days/.test(listed[0].detail) && /First sign-on code/.test(listed[0].all) && /Issued .* by /.test(listed[0].all), "[C11] an unused code shows its purpose, who issued it and when it expires", JSON.stringify(listed[0]));
@@ -698,7 +700,11 @@ const groups = {
 		await shot(admin, "access-56-revoke-unused-confirm");
 		await tap(admin, "admin-code-revoke-confirm");
 		await admin.locator(`${id(`admin-code-revoke-${quinn.id}`)}:visible`).waitFor({ state: "detached", timeout: 10_000 }).catch(() => {});
-		const quinnAfter = await row("Quinn Vale");
+		let quinnAfter = await row("Quinn Vale");
+		for (let i = 0; i < 30 && quinnAfter.state !== "Revoked"; i++) {
+			await admin.waitForTimeout(500);
+			quinnAfter = await row("Quinn Vale");
+		}
 		ok(quinnAfter.state === "Revoked" && !quinnAfter.canRevoke && /never used/.test(quinnAfter.detail), "[C12] the code shows as revoked and cannot be revoked again", JSON.stringify(quinnAfter));
 		const late = await phone();
 		await tap(late, "bind-new-property");
@@ -724,7 +730,12 @@ const groups = {
 		await seen(piaPhone, "first-screen", 15_000);
 		await piaPhone.locator(`${id(`property-${ctx.hotel.id}`)}:visible`).waitFor({ state: "detached", timeout: 15_000 }).catch(() => {});
 		ok((await phoneState(piaPhone)).session === null && (await hotelsOf(piaPhone)).length === 0, "[C13] revoking a used code signs the person off and removes the hotel from the phone it set up");
-		const piaAfter = await row("Pia Stone");
+		// the list refreshes when the revoke answers, which on the live site is after the phone has already been sent home
+		let piaAfter = await row("Pia Stone");
+		for (let i = 0; i < 30 && piaAfter.state !== "Revoked"; i++) {
+			await admin.waitForTimeout(500);
+			piaAfter = await row("Pia Stone");
+		}
 		ok(piaAfter.state === "Revoked" && !piaAfter.canRevoke && /had been used and set up a new phone/.test(piaAfter.detail), "[C13] the code shows as revoked, and what it had done", JSON.stringify(piaAfter));
 		await shot(admin, "access-59-review-codes-after");
 		// the PIN is gone: on a bound phone Pia is asked for a code again; the account is still listed
