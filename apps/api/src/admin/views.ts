@@ -275,6 +275,7 @@ const VIEWS = {
 				col("phone", "Phone"),
 				col("hotel", "Hotel"),
 				col("boundBy", "Bound by"),
+				col("byCode", "Set up with the code of"),
 				col("boundAt", "Bound at", "time"),
 				col("revokedAt", "Revoked at", "time"),
 				col("installationId", "Phone id", "id"),
@@ -285,6 +286,8 @@ const VIEWS = {
 					phone: labels.get(b.installationId) ?? "Unnamed phone",
 					hotel: look.hotel(b.propertyId),
 					boundBy: look.person(b.boundByAdminId),
+					// a staff code bound it with no approval: this is what the app's admin panel shows as a notification
+					byCode: b.boundByCodeStaffId ? look.person(b.boundByCodeStaffId) : null,
 					...pick(b, "boundAt", "revokedAt", "installationId"),
 				},
 				actions:

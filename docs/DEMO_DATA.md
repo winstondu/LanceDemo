@@ -214,10 +214,10 @@ strip 10.
 
 | Scope | Puts back | Leaves alone | Phones |
 |---|---|---|---|
-| `all` | Everything on this page | Nothing: phones, sessions, requests and codes are removed | Every phone returns to the first screen as a new phone |
+| `all` | Everything on this page | Nothing: phones, sessions, requests, codes and notifications of phones set up with a code are removed | Every phone returns to the first screen as a new phone |
 | `work` | Rooms, shifts, jobs, notes, activity, floor plans | People, PINs, phones, sessions. People added during the demo stay and get the default shift again. | Stay signed on and reload the hotel |
 | `staff` | The seeded people with their seeded PINs and limits: Grace locked and Tomas without a PIN, as above | Rooms and work, except that work of removed people becomes unassigned (and not started if it was running). Phones stay bound. | Every staff session ends |
-| `access` | Nothing | Hotels, people, PINs, work | Phones, bindings, sessions, access requests and one-time codes are removed; every phone starts again |
+| `access` | Nothing | Hotels, people, PINs, work | Phones, bindings, sessions, access requests, one-time codes and notifications of phones set up with a code are removed; every phone starts again |
 
 Every reset is one atomic database batch, can be repeated, and works on a database in any state: a
 partial reset on a database without the hotels loads everything. Each moves the hotels' `revision`

@@ -223,7 +223,7 @@ export class AccessRequestDO extends LanceDurableObject {
 				const statements: Statement[] = [];
 				if (input.phone === "approved") statements.push(bindStatement(row.installationId, property.id, input.adminId, now));
 				const person =
-					input.user === "approved" && row.name && row.role ? await planNewPerson(property, { name: row.name, role: row.role }, now) : null;
+					input.user === "approved" && row.name && row.role ? await planNewPerson(property, { name: row.name, role: row.role }, now, input.adminId) : null;
 				if (person) statements.push(...person.statements);
 				const changes = {
 					status: "decided" as const,

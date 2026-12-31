@@ -3,7 +3,7 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import { Redirect, useLocalSearchParams, useRouter } from "expo-router";
 import { useState } from "react";
 import { ActivityIndicator, View } from "react-native";
-import { api, describeError } from "@/api";
+import { api, describeError, queryClient } from "@/api";
 import { routes } from "@/navigation/routes";
 import { setStaffSession } from "@/state/phone";
 import { colors, spacing } from "@/theme";
@@ -30,6 +30,8 @@ function CreatePinScreen() {
   const create = useMutation({
     mutationFn: (value: string) => api("pinCreate", { body: { propertyId, code, pin: value } }),
     onSuccess: (response) => {
+      // With a code this may just have bound the phone to the hotel: the first screen must list it.
+      void queryClient.invalidateQueries({ queryKey: ["installation"], refetchType: "all" });
       setStaffSession(response);
       router.replace(routes.home);
     },
@@ -79,6 +81,11 @@ function CreatePinScreen() {
               <AppText variant="body" center color={colors.inkSoft} testID="create-pin-step">
                 {confirming ? "Enter the same 4 digits again." : "Choose 4 digits. You'll use them every time you sign on."}
               </AppText>
+              {who.data && !who.data.phoneBound && !confirming ? (
+                <AppText variant="small" center testID="create-pin-binds">
+                  This phone will be set up for {who.data.property.name}.
+                </AppText>
+              ) : null}
             </View>
             <PinDots count={pin.length} />
             {create.isPending ? <ActivityIndicator color={colors.ink} /> : null}

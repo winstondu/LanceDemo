@@ -16,7 +16,7 @@ Points marked **Assumption** fill gaps we did not discuss and are easy to change
 | Bind a phone with a code | An admin shouldn't have to type their password on a phone other people use, or be standing next to it. |
 | Separate phone binding from staff accounts | Phones are shared and staff come and go. Changing one shouldn't disturb the other. |
 | Let staff request their own account | New hires can enter their own details. The admin only has to check and approve them. |
-| Let admins create accounts ahead of time | A new hire can be ready to work on arrival, without waiting for an admin. |
+| Let admins create accounts ahead of time | A new hire can be ready to work on arrival, without waiting for an admin. Their code is all they need, on any phone. |
 | Use one approval screen for every request | Admins learn one action: scan, review, decide. |
 | Put rooms on the real floor plan | Supervisors think in terms of where rooms are. A plan shows distance and clusters that a list hides. |
 | Assign by tapping rooms | Choosing the worker once and then tapping rooms is faster than repeating a form, and the effect on workload is visible with each tap. |
@@ -30,10 +30,10 @@ Points marked **Assumption** fill gaps we did not discuss and are easy to change
 |---|---|
 | **Bound property** | A hotel this app installation can be used with. One phone can have several. |
 | **Request code** | A temporary code shown **by the person asking** and read by an admin. Shown as a QR code and as letters and numbers. |
-| **Pre-approval code** | A one-time code issued **by an admin** and entered by a staff member. |
+| **Pre-approval code** | A one-time code issued **by an admin** and entered by a staff member. It needs no further approval: on an unbound phone it also binds the phone, and the admin is notified. |
 | **PIN** | The staff member's 4-digit sign-on, created by them. |
 
-Only admins can approve requests. Supervisors cannot, unless they are also admins.
+Only admins can approve requests and issue codes. Supervisors cannot, unless they are also admins.
 
 ### Entry points
 
@@ -50,7 +50,7 @@ Open app
 └── Bind a new property
     ├── Staff
     │   ├── Bind this phone -> request code -> approval
-    │   ├── I have a code -> request code -> approval -> create PIN
+    │   ├── I have a code -> create PIN (binds the phone; the admin is notified)
     │   └── Sign up and bind this phone -> request code -> approval -> create PIN
     └── Admin -> username and password (also binds the phone)
 ```
@@ -63,11 +63,11 @@ There are three kinds of request:
 
 | Request | When it is used | What approval does |
 |---|---|---|
-| New phone | An existing or pre-approved staff member has an unbound phone | Binds the phone |
+| New phone | An existing staff member has an unbound phone | Binds the phone |
 | New user | A new staff member is on a bound phone | Creates the account |
 | New phone and new user | A new staff member is on an unbound phone | Binds the phone and creates the account |
 
-The combined request is offered only as part of signing up.
+The combined request is offered only as part of signing up. Someone holding a code from an admin makes no request at all: see Flow C.
 
 **On the requester's phone**
 
@@ -108,19 +108,32 @@ For a combined request, the admin can approve both parts, reject both, or approv
 
 1. The admin enters the new person's details.
 2. Lance creates the account and shows a pre-approval code to pass on.
-3. On a bound phone, the person taps **I have a code**, enters it, and creates a PIN.
+3. The person taps **I have a code**, enters it, and creates a PIN. They are then signed on.
 
-The code works once, expires after 7 days, and approves the person only. This way, a leaked code can't give an unknown phone access to the hotel.
+The code works once and expires after 7 days. No further approval is needed, because issuing the code was the admin's approval.
 
-**On an unbound phone**, the person chooses **Bind a new property**, then **I have a code**:
+**Where the person finds I have a code**
 
-1. They enter the code. It can't be checked yet, because the phone has no hotel to check it against.
-2. The app shows a request code for the phone only, as in Flow A, and an admin approves the phone.
-3. The app then checks the pre-approval code against that hotel and the person creates a PIN. A wrong code is explained at this point and can be corrected; the phone stays bound, because the admin approved it.
+- **On a phone already bound to the hotel:** on the hotel's sign-on screen.
+- **On an unbound phone:** under **Bind a new property**. The code identifies the hotel, so nothing else is asked. Creating the PIN also binds the phone to that hotel.
+
+A wrong, used or expired code is explained on the code screen. Entering a code does not bind anything by itself; the phone is bound only when the PIN is created, which is also when the code is used up.
+
+**Notification and Revoke**
+
+When a code binds a new phone, the hotel's admins get a notification in the admin panel, such as "Nora Quist set up a new phone with their code", with the time. It appears within a few seconds if the panel is open, and otherwise waits for their next login. Nothing needs to be approved; the binding is assumed to be fine.
+
+Each notification has a **Revoke** action, which asks for confirmation. Revoking removes the hotel from that phone: anyone signed on there for the hotel is signed off, and the phone returns to the first screen without the hotel. The person's account and PIN are kept, so they can still sign on from another bound phone.
+
+A code used on a phone that is already bound produces no notification, since no phone was added.
+
+**Trade-off:** a leaked code now lets an unknown phone into the hotel as that person. The exposure ends when the code expires, when its owner uses it first, or when an admin revokes the phone after seeing the notification. This is accepted because the code is short-lived, works once, and every use on a new phone is reported.
 
 ### Flow D: Forgotten or locked PIN
 
 Five wrong PINs lock the account. An admin issues a one-time code, which the staff member enters through **I have a code** to create a new PIN.
+
+A reset code behaves like a pre-approval code in every other way: it works on an unbound phone too, where creating the new PIN binds the phone and notifies the admins.
 
 ## Part 2: Supervisor map
 

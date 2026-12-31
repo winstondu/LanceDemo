@@ -11,6 +11,7 @@ The sections below describe what was built. These parts changed from the plan:
 | Installation and session in `localStorage`; `?phone=2` for a second phone in one browser | Memory only. Every tab is its own phone, and a reload gives a new one | Requested, so that two tabs work side by side with no stored data |
 | No admin site | A demo admin console at https://lance-admin.winstondu.com, on the same Worker | Requested |
 | Data in D1 | The same tables in the SQLite storage of one Durable Object, `DatabaseDO` | D1's free allowance of 100,000 written rows a day ran out during testing, and nothing could be saved |
+| A staff code approves the person only; an unbound phone still needs an approved phone request | A staff code needs no further approval. Used on an unbound phone, it binds the phone when the PIN is created, and the hotel's admins get a notification with a Revoke action | Requested: the code is issued by an admin and already expires |
 | Whether password hashing fits the CPU limit was to be measured | PBKDF2-HMAC-SHA-256 with 100,000 iterations, run in Durable Objects | In the Worker, sign-ins failed at random with CPU limit errors |
 
 ## Goal
@@ -86,7 +87,8 @@ https://lance-admin.winstondu.com is protected by one shared password and is onl
 - the app admin's username and password, and the staff PINs;
 - every table, with a drawing of each floor;
 - buttons to reset everything, only the work, or only the users, and to clear added users or phones and access;
-- actions on single rows, such as unlocking a person or ending a session.
+- actions on single rows, such as unlocking a person or ending a session;
+- the notifications of phones that were set up with a code.
 
 ## Durable Objects
 
@@ -146,6 +148,7 @@ IDs are text, and times are UTC in milliseconds. Every operational table has a `
 | `sessions` | `token_hash`, `installation_id`, `property_id`, `staff_id` or `admin_id`, `expires_at` |
 | `access_requests` | `id`, `installation_id`, `wants_phone`, `wants_user`, `name`, `role`, `code_hash`, `code_expires_at`, `status`, `reviewed_property_id`, `reviewed_by`, `phone_decision`, `user_decision` |
 | `staff_codes` | `id`, `staff_id`, `purpose` (`first_login`, `pin_reset`), `code_hash`, `expires_at`, `used_at` |
+| Notifications of phones bound by a code (no table of their own: a row of `installation_properties` with `bound_by_code_staff_id` set; `staff_codes.issued_by_admin_id` records who issued the code) | The hotel, the person, the phone, when it happened, and whether the binding has since been revoked |
 
 ### Building
 
@@ -232,13 +235,15 @@ The seed also includes:
 
 `board` includes each worker's workload, for the Find a worker popup and the worker panel.
 
+**Staff codes work from any phone.** `POST /auth/code` checks a code and `POST /auth/pin/create` uses it up. Neither needs the phone to be bound: the server finds the person, and so the hotel, from the code itself. Checking never binds. Creating the PIN consumes the code, sets the PIN, signs the person on and, if the phone was not yet bound to that hotel, binds it and stores a notification for the hotel's admins. The admin panel lists these notifications and can revoke the phone's binding from one, which ends that phone's sessions for the hotel (`GET /admin/notifications` and `POST /admin/notifications/:id/revoke`, where the id is the phone's installation id; the panel polls the list every 5 seconds). No notification is stored when the phone was already bound.
+
 **Assignment requests state their intent.** The app decides from what the supervisor sees whether a tap means `assign` or `unassign`. If the server simply toggled, two supervisors tapping the same room for Priya would assign it and then immediately unassign it. An outdated `version` is refused with "This room just changed", and `requestId` makes retries safe.
 
 Refusals return `409` with a reason code and values, such as `LIMIT_CHECKOUTS, 6, 6`. The app turns these into the "Can't assign" text.
 
 ## Security
 
-- Passwords and PINs are stored as salted PBKDF2 hashes with a server-side secret. The seeded admin password goes through the same hashing. PINs only work from a phone bound to the hotel, and lock after five failures.
+- Passwords and PINs are stored as salted PBKDF2 hashes with a server-side secret. The seeded admin password goes through the same hashing. PINs only work from a phone bound to the hotel, and lock after five failures. A one-time code from an admin is the exception: it works from an unbound phone and binds it. The risk of a leaked code is limited by its expiry (7 days), by working once, and by the notification with Revoke that every new phone produces.
 - Tokens and codes are random and stored only as hashes. Codes are short-lived; general rate limiting is left out of the prototype.
 - The Worker checks role and hotel on every request.
 

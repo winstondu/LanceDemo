@@ -344,7 +344,7 @@ const groups = {
 		await tap(admin, "header-back");
 		await seen(admin, "admin-panel");
 
-		// [C8] approved, but the tab is reloaded before a PIN is created
+		// [C10] approved, but the tab is reloaded before a PIN is created
 		const interrupted = await phone();
 		await tap(interrupted, "bind-new-property");
 		await tap(interrupted, "bind-signup");
@@ -370,7 +370,7 @@ const groups = {
 		await other.locator("text=Enter the same 4 digits again.").waitFor();
 		await enterPin(other, "8080");
 		await seen(other, "tab-work");
-		ok((await phoneState(other)).session.staff.name === "Ivy Stone", "[C8] a code from the admin lets them finish");
+		ok((await phoneState(other)).session.staff.name === "Ivy Stone", "[C10] a code from the admin lets them finish");
 	},
 
 	async pins(ctx) {
@@ -487,61 +487,105 @@ const groups = {
 		ok((await text(page, "admin-hotel")) === ctx.hotel.name, "admin login on a bound hotel starts with that hotel selected");
 	},
 
-	/** [C8] "I have a code" on an unbound phone: the code waits while an admin approves the phone; it never binds the phone itself. */
+	/**
+	 * [C7] [C8] [C9] "I have a code" on an unbound phone. A code from an admin needs no approval:
+	 * the PIN is created, the phone is bound, and the admin is only told, with a way to revoke.
+	 */
 	async bindcode(ctx) {
 		const admin = await phone();
 		await bindAsAdmin(admin, ctx.hotel.id);
-		await tap(admin, "admin-new-staff");
-		await fill(admin, "person-name", "Nora Quist");
-		await tap(admin, "role-housekeeper");
-		await tap(admin, "new-staff-submit");
-		await seen(admin, "issued-code");
-		const staffCode = await text(admin, "issued-code");
-		await tap(admin, "new-staff-done");
-
-		const approveNext = async (page) => {
-			await seen(page, "request-code");
-			const requestCode = await text(page, "request-code");
-			await tap(admin, "admin-approve");
-			await fill(admin, "request-code-input", requestCode);
-			await tap(admin, "request-code-submit");
-			await seen(admin, "review-request");
-			ok((await admin.locator(`${id("review-phone")}:visible`).count()) === 1 && (await admin.locator(`${id("review-person")}:visible`).count()) === 0, "the admin is asked for the phone only");
-			await tap(admin, "review-approve");
+		const newStaff = async (name) => {
+			await tap(admin, "admin-new-staff");
+			await fill(admin, "person-name", name);
+			await tap(admin, "role-housekeeper");
+			await tap(admin, "new-staff-submit");
+			await seen(admin, "issued-code");
+			const code = await text(admin, "issued-code");
+			await tap(admin, "new-staff-done");
 			await seen(admin, "admin-panel");
+			return code;
 		};
+		const createPin = async (page, pin) => {
+			await enterPin(page, pin);
+			await page.locator("text=Enter the same 4 digits again.").waitFor();
+			await enterPin(page, pin);
+			await seen(page, "tab-work");
+		};
+		const notificationCards = () => admin.locator('[data-testid^="admin-notification-staff"]:visible').count();
+		const staffCode = await newStaff("Nora Quist");
+		ok((await admin.locator(`${id("admin-notifications")}:visible`).count()) === 0, "the admin panel starts with no notifications");
 
-		// a wrong code: the phone is still approved (the admin decided that), and the code is refused afterwards
-		const wrong = await phone();
-		await tap(wrong, "bind-new-property");
-		await tap(wrong, "bind-code");
-		await seen(wrong, "bind-code-entry");
-		await fill(wrong, "bind-code-input", "ABCDEFGH");
-		await tap(wrong, "bind-code-submit");
-		await seen(wrong, "request-then-pin");
-		ok(await bodyHas(wrong, "Show this code to your admin"), "[C8] typing a code does not bind the phone: a phone request follows");
-		await approveNext(wrong);
-		await seen(wrong, "code-entry");
-		ok(await bodyHas(wrong, "That code isn't recognised."), "[C8] a wrong code is explained once the phone is approved, and can be corrected");
-
-		// the real code
+		// a wrong code is explained on the spot; nothing is bound and no request is made
 		const fresh = await phone();
 		await tap(fresh, "bind-new-property");
+		ok(await bodyHas(fresh, "Enter it and create your PIN."), "the option no longer mentions approval");
 		await tap(fresh, "bind-code");
+		await seen(fresh, "bind-code-entry");
+		await fill(fresh, "bind-code-input", "ABCDEFGH");
+		await tap(fresh, "bind-code-submit");
+		ok(await bodyHas(fresh, "That code isn't recognised."), "[C8] a wrong code is explained on the code screen");
+		ok((await fresh.locator(`${id("request-code")}:visible`).count()) === 0, "no request code is shown: there is nothing to approve");
+
+		// [C7] the right code is checked at once, but checking alone binds nothing
 		await fill(fresh, "bind-code-input", staffCode);
 		await shot(fresh, "access-50-bind-code-entry");
 		await tap(fresh, "bind-code-submit");
-		await seen(fresh, "request-then-pin");
-		await shot(fresh, "access-51-bind-code-request");
-		await approveNext(fresh);
 		await seen(fresh, "create-pin");
-		ok(await bodyHas(fresh, "Welcome, Nora"), "[C8] after the phone is approved the code is checked and names the person");
-		await shot(fresh, "access-52-bind-code-create-pin");
-		await enterPin(fresh, "2468");
-		await fresh.locator("text=Enter the same 4 digits again.").waitFor();
-		await enterPin(fresh, "2468");
-		await seen(fresh, "tab-work");
-		ok((await phoneState(fresh)).session.staff.name === "Nora Quist", "[C8] I have a code on an unbound phone: phone approved, PIN created, signed on");
+		ok((await bodyHas(fresh, "Welcome, Nora")) && (await bodyHas(fresh, `This phone will be set up for ${ctx.hotel.name}.`)), "[C8] the code is checked at once: it names the person and the hotel");
+		await shot(fresh, "access-51-bind-code-create-pin");
+		const hotelsOf = (page) =>
+			page.evaluate(async () => {
+				const { installationId, secret } = window.__lance.phone().installation;
+				const response = await fetch("/api/installations/me/properties", { headers: { "X-Lance-Installation": `${installationId}.${secret}` } });
+				return (await response.json()).properties.map((p) => p.id);
+			});
+		ok((await hotelsOf(fresh)).length === 0, "[C7] checking a code alone does not bind the phone");
+		ok((await notificationCards()) === 0, "[C7] and the admin is not told yet");
+
+		// creating the PIN binds the phone and signs on, with no admin action
+		await createPin(fresh, "2468");
+		const nora = (await phoneState(fresh)).session.staff;
+		ok(nora.name === "Nora Quist", "[C8] I have a code on an unbound phone: PIN created and signed on with no approval");
+		ok((await hotelsOf(fresh)).includes(ctx.hotel.id), "[C7] creating the PIN is what binds the phone");
+
+		// [C9] the admin is only told
+		await seen(admin, `admin-notification-${nora.id}`, 15_000);
+		ok(await bodyHas(admin, "Nora Quist set up a new phone with their code"), "[C9] the admin panel shows the notification without a refresh");
+		ok((await text(admin, "admin-notifications-new")) === "1", "[C9] it is counted as new");
+		await shot(admin, "access-52-admin-notification");
+
+		// a code used on a phone that is already bound tells nobody
+		const otherCode = await newStaff("Omar Reyes");
+		const bound = await boundPhone(ctx.hotel.id);
+		await tap(bound, `property-${ctx.hotel.id}`);
+		await tap(bound, "open-code");
+		await fill(bound, "code-input", otherCode);
+		await tap(bound, "code-submit");
+		await seen(bound, "create-pin");
+		await createPin(bound, "1357");
+		await admin.waitForTimeout(6500);
+		ok((await notificationCards()) === 1, "[C9] a code used on an already-bound phone produces no notification");
+
+		// Revoke: the phone goes back to the first screen without the hotel
+		await tap(admin, `admin-notification-revoke-${nora.id}`);
+		await seen(admin, "admin-revoke-sheet");
+		await shot(admin, "access-53-revoke-confirm");
+		await tap(admin, "admin-revoke-confirm");
+		await seen(fresh, "first-screen", 15_000);
+		await fresh.locator(`${id(`property-${ctx.hotel.id}`)}:visible`).waitFor({ state: "detached", timeout: 15_000 }).catch(() => {});
+		ok((await fresh.locator(`${id(`property-${ctx.hotel.id}`)}:visible`).count()) === 0 && (await hotelsOf(fresh)).length === 0, "[C9] Revoke sends that phone back to the first screen with no hotel");
+		ok((await bodyHas(admin, "Revoked")) && (await admin.locator(`${id(`admin-notification-revoke-${nora.id}`)}:visible`).count()) === 0, "[C9] the notification shows as revoked and the action is gone");
+		await shot(admin, "access-54-notification-revoked");
+		// the account and the PIN stay: Nora signs on from the other bound phone
+		await bound.evaluate(() => window.__lance.clearSession());
+		await seen(bound, "first-screen");
+		await tap(bound, `property-${ctx.hotel.id}`);
+		await tap(bound, `staff-${nora.id}`);
+		await tap(bound, "continue-as");
+		await seen(bound, "pin-entry");
+		await enterPin(bound, "2468");
+		await seen(bound, "tab-work");
+		ok((await phoneState(bound)).session.staff.id === nora.id, "[C9] the account and its PIN stay after the phone is revoked");
 	},
 
 	/** [B7] in software: a second browser whose fake camera films the QR code on the requester's screen. */

@@ -203,6 +203,8 @@ describe("logout and roles", () => {
 			["GET", "/api/admin/staff"],
 			["POST", "/api/staff", { name: "X", role: "housekeeper" }],
 			["POST", "/api/staff/s_maya/codes"],
+			["GET", "/api/admin/notifications"],
+			["POST", "/api/admin/notifications/inst_x/revoke"],
 			["POST", "/api/access-requests/resolve", { code: "ABCD2345" }],
 			["POST", "/api/access-requests/req_x/decision", { phone: "approved", user: null }],
 		];
@@ -237,10 +239,6 @@ describe("one-time staff codes (Flows C and D)", () => {
 		const stored = await db().select().from(staffCodes).where(eq(staffCodes.staffId, person.id));
 		expect(JSON.stringify(stored)).not.toContain(code.code.replace("-", ""));
 
-		// the code approves the person only: an unbound phone gets nowhere with it
-		const unbound = await newPhone();
-		expect((await call("POST", "/api/auth/code", { installation: unbound.installation, body: { propertyId: "p1", code: code.code } })).json.error.code).toBe("PHONE_NOT_BOUND");
-		expect((await call("POST", "/api/auth/pin/create", { installation: unbound.installation, body: { propertyId: "p1", code: code.code, pin: "5555" } })).json.error.code).toBe("PHONE_NOT_BOUND");
 		// nor does it work at another hotel
 		const annex = await boundPhone("p2");
 		expect((await call("POST", "/api/auth/code", { installation: annex.installation, body: { propertyId: "p2", code: code.code } })).json.error.code).toBe("CODE_INVALID");
@@ -248,7 +246,8 @@ describe("one-time staff codes (Flows C and D)", () => {
 		const phone = await boundPhone("p1");
 		expect((await pin(phone, person.id, "5555")).json.error.code).toBe("PIN_NOT_SET");
 		const checked = await call("POST", "/api/auth/code", { installation: phone.installation, body: { propertyId: "p1", code: code.code.toLowerCase().replace("-", " ") } });
-		expect(checked.json).toEqual({ staff: { id: person.id, name: "Ana Lima", role: "housekeeper" }, purpose: "first_login" });
+		expect(endpoints.codeCheck.response.safeParse(checked.json).success).toBe(true);
+		expect(checked.json).toMatchObject({ staff: { id: person.id, name: "Ana Lima", role: "housekeeper" }, purpose: "first_login", property: { id: "p1" }, phoneBound: true });
 		// checking does not consume it
 		const signedOn = await call("POST", "/api/auth/pin/create", { installation: phone.installation, body: { propertyId: "p1", code: code.code, pin: "5555" } });
 		expect(signedOn.status).toBe(200);
@@ -262,6 +261,70 @@ describe("one-time staff codes (Flows C and D)", () => {
 		expect((await call("POST", "/api/auth/code", { installation: phone.installation, body: { propertyId: "p1", code: code.code } })).json.error.code).toBe("CODE_USED");
 		expect((await pin(phone, person.id, "5555")).status).toBe(200);
 		expect((await pin(phone, person.id, "6666")).json.error.code).toBe("WRONG_PIN");
+	});
+
+	it("a code needs no approval: on an unbound phone it finds the hotel, and creating the PIN binds the phone and notifies the admins, who can revoke", async () => {
+		const { auth } = await adminAuth();
+		const { staff: person, code } = (await call("POST", "/api/staff", { ...auth, body: { name: "Nora Quist", role: "housekeeper" } })).json;
+		const notifications = async (who = auth) => (await call("GET", "/api/admin/notifications", who)).json.notifications as any[];
+		const hotelsOf = async (phone: { installation: string }) => (await call("GET", "/api/installations/me/properties", { installation: phone.installation })).json.properties.map((p: any) => p.id);
+		const before = (await notifications()).length;
+
+		// checking finds the hotel from the code and binds nothing
+		const fresh = await newPhone("Nora's phone");
+		expect((await call("POST", "/api/auth/code", { installation: fresh.installation, body: { code: "ZZZZ-ZZZZ" } })).json.error.code).toBe("CODE_INVALID");
+		const checked = await call("POST", "/api/auth/code", { installation: fresh.installation, body: { code: code.code } });
+		expect(checked.status).toBe(200);
+		expect(checked.json).toMatchObject({ staff: { id: person.id, name: "Nora Quist" }, purpose: "first_login", property: { id: "p1", name: "Demo Hotel" }, phoneBound: false });
+		expect(await hotelsOf(fresh)).toEqual([]);
+		expect((await pin(fresh, "s_maya", PINS.s_maya)).json.error.code).toBe("PHONE_NOT_BOUND");
+		expect(await notifications()).toHaveLength(before);
+		// a code restricted to the wrong hotel is refused
+		expect((await call("POST", "/api/auth/pin/create", { installation: fresh.installation, body: { propertyId: "p2", code: code.code, pin: "2468" } })).json.error.code).toBe("CODE_INVALID");
+
+		// creating the PIN consumes the code, binds the phone and signs on, with no admin step
+		const signedOn = await call("POST", "/api/auth/pin/create", { installation: fresh.installation, body: { code: code.code, pin: "2468" } });
+		expect(signedOn.status).toBe(200);
+		expect(signedOn.json).toMatchObject({ staff: { id: person.id, hasPin: true }, property: { id: "p1" } });
+		expect(await hotelsOf(fresh)).toEqual(["p1"]);
+		const binding = await db().query.installationProperties.findFirst({ where: (t, { eq }) => eq(t.installationId, fresh.installationId) });
+		expect(binding).toMatchObject({ propertyId: "p1", boundByAdminId: "a1", boundByCodeStaffId: person.id, revokedAt: null });
+
+		// the hotel's admins are told
+		const listed = await notifications();
+		expect(endpoints.adminNotifications.response.safeParse({ notifications: listed }).success).toBe(true);
+		expect(listed).toHaveLength(before + 1);
+		expect(listed[0]).toMatchObject({ id: fresh.installationId, kind: "phone_bound_by_code", staff: { id: person.id }, message: "Nora Quist set up a new phone with their code", phoneLabel: "Nora's phone", revokedAt: null });
+		// an admin of another hotel neither sees it nor can revoke it
+		const annexPhone = await boundPhone("p2");
+		const other = { installation: annexPhone.installation, token: await adminOn(annexPhone, { bind: "p2", admin: OTHER_ADMIN }) };
+		expect(await notifications(other)).toEqual([]);
+		expect((await call("POST", `/api/admin/notifications/${fresh.installationId}/revoke`, other)).status).toBe(404);
+		expect(await hotelsOf(fresh)).toEqual(["p1"]);
+
+		// a code used on a phone that is already bound tells nobody
+		const reset = (await call("POST", `/api/staff/${person.id}/codes`, auth)).json.code;
+		expect(reset.purpose).toBe("pin_reset");
+		const bound = await boundPhone("p1");
+		expect((await call("POST", "/api/auth/pin/create", { installation: bound.installation, body: { propertyId: "p1", code: reset.code, pin: "1357" } })).status).toBe(200);
+		expect(await notifications()).toHaveLength(before + 1);
+
+		// revoke: the phone loses the hotel and its session; the person and the PIN stay
+		const revoked = await call("POST", `/api/admin/notifications/${fresh.installationId}/revoke`, auth);
+		expect(revoked.status).toBe(200);
+		expect(revoked.json.notification).toMatchObject({ id: fresh.installationId, staff: { id: person.id } });
+		expect(revoked.json.notification.revokedAt).toBeGreaterThan(0);
+		expect(await hotelsOf(fresh)).toEqual([]);
+		expect((await call("GET", "/api/auth/me", { installation: fresh.installation, token: signedOn.json.session.token })).status).toBe(401);
+		expect((await pin(bound, person.id, "1357")).status).toBe(200);
+		expect((await notifications())[0]).toMatchObject({ id: fresh.installationId, revokedAt: revoked.json.notification.revokedAt });
+		// revoking again changes nothing
+		expect((await call("POST", `/api/admin/notifications/${fresh.installationId}/revoke`, auth)).json.notification.revokedAt).toBe(revoked.json.notification.revokedAt);
+
+		// a PIN reset code sets a revoked phone up again, and that is a new notification
+		const again = (await call("POST", `/api/staff/${person.id}/codes`, auth)).json.code;
+		expect((await call("POST", "/api/auth/pin/create", { installation: fresh.installation, body: { code: again.code, pin: "9753" } })).status).toBe(200);
+		expect((await notifications())[0]).toMatchObject({ id: fresh.installationId, revokedAt: null });
 	});
 
 	it("refuses unknown and expired codes", async () => {

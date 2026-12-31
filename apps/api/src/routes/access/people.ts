@@ -76,14 +76,17 @@ export async function adminPropertyList(adminId: string, installationId: string)
 	return summaries.map((summary) => ({ ...summary, boundToThisPhone: boundIds.has(summary.id) }));
 }
 
-/** Statement that binds a phone to a hotel (or lifts an earlier revocation). */
-export function bindStatement(installationId: string, propertyId: string, adminId: string, now: number): Statement {
+/**
+ * Statement that binds a phone to a hotel (or lifts an earlier revocation). `byCodeOfStaffId` is
+ * set when a one-time staff code did it without an approval, which is what admins are notified of.
+ */
+export function bindStatement(installationId: string, propertyId: string, adminId: string | null, now: number, byCodeOfStaffId: string | null = null): Statement {
 	return db()
 		.insert(installationProperties)
-		.values({ installationId, propertyId, boundByAdminId: adminId, boundAt: now, revokedAt: null })
+		.values({ installationId, propertyId, boundByAdminId: adminId, boundByCodeStaffId: byCodeOfStaffId, boundAt: now, revokedAt: null })
 		.onConflictDoUpdate({
 			target: [installationProperties.installationId, installationProperties.propertyId],
-			set: { boundByAdminId: adminId, boundAt: now, revokedAt: null },
+			set: { boundByAdminId: adminId, boundByCodeStaffId: byCodeOfStaffId, boundAt: now, revokedAt: null },
 		});
 }
 
@@ -153,11 +156,11 @@ export interface PlannedCode {
 }
 
 /** A fresh one-time code for a person: the row to insert (hash only) and the text to show once. */
-export async function planStaffCode(staffId: string, purpose: StaffCodePurpose, now: number = Date.now()): Promise<PlannedCode> {
+export async function planStaffCode(staffId: string, purpose: StaffCodePurpose, now: number = Date.now(), issuedByAdminId: string | null = null): Promise<PlannedCode> {
 	const plain = randomCode();
 	const expiresAt = now + STAFF_CODE_TTL_MS;
 	return {
-		row: { id: randomId("code"), staffId, purpose, codeHash: await codeHash(plain), expiresAt, usedAt: null, createdAt: now },
+		row: { id: randomId("code"), staffId, purpose, codeHash: await codeHash(plain), expiresAt, usedAt: null, issuedByAdminId, createdAt: now },
 		issued: { code: formatCode(plain), purpose, expiresAt },
 	};
 }
@@ -175,7 +178,7 @@ export interface PlannedPerson {
  * (5 AM – 1 PM on the hotel's service date) so the person can be given work, and a one-time
  * first-login code. Nothing is written until the statements run.
  */
-export async function planNewPerson(property: PropertyRow, input: { name: string; role: StaffRole }, now: number = Date.now()): Promise<PlannedPerson> {
+export async function planNewPerson(property: PropertyRow, input: { name: string; role: StaffRole }, now: number = Date.now(), byAdminId: string | null = null): Promise<PlannedPerson> {
 	const existing = await db()
 		.select({ avatarColor: staff.avatarColor, sortOrder: staff.sortOrder, status: staff.status })
 		.from(staff)
@@ -200,7 +203,7 @@ export async function planNewPerson(property: PropertyRow, input: { name: string
 	};
 	const date = serviceDateAt(property.demoNow);
 	const shift: ShiftRow = { id: randomId("shift"), staffId: id, date, ...defaultShiftBounds(date) };
-	const code = await planStaffCode(id, "first_login", now);
+	const code = await planStaffCode(id, "first_login", now, byAdminId);
 	return {
 		staff: person,
 		shift,

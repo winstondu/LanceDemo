@@ -98,15 +98,47 @@ export const StaffLoginResponse = z.object({
   property: PropertySchema,
 });
 
-/** Check a one-time code ("I have a code") before asking for a new PIN. Does not consume it. */
-export const CodeCheckBody = z.object({ propertyId: IdSchema, code: CodeInputSchema });
+/**
+ * Check a one-time code ("I have a code") before asking for a new PIN. Does not consume it and
+ * never binds the phone. The phone does not have to be bound: without `propertyId` the hotel is
+ * found from the code. With `propertyId` (the hotel screen the person is on) a code of another
+ * hotel is reported as invalid.
+ */
+export const CodeCheckBody = z.object({ propertyId: IdSchema.optional(), code: CodeInputSchema });
 export const CodeCheckResponse = z.object({
   staff: z.object({ id: IdSchema, name: z.string(), role: StaffRoleSchema }),
   purpose: StaffCodePurposeSchema,
+  /** The hotel the code belongs to. */
+  property: PropertySummarySchema,
+  /** Whether this phone is already bound to that hotel. When false, creating the PIN binds it. */
+  phoneBound: z.boolean(),
 });
 
-/** Create (or replace) the PIN with a one-time code, consume the code, unlock the account and sign on. */
-export const PinCreateBody = z.object({ propertyId: IdSchema, code: CodeInputSchema, pin: PinSchema });
+/**
+ * Create (or replace) the PIN with a one-time code, consume the code, unlock the account and sign
+ * on. A code given by an admin needs no further approval: if this phone is not bound to the code's
+ * hotel yet, it is bound now, and the hotel's admins get a notification they can revoke.
+ * `propertyId` is optional and only restricts the code to that hotel, as in the check.
+ */
+export const PinCreateBody = z.object({ propertyId: IdSchema.optional(), code: CodeInputSchema, pin: PinSchema });
+
+/** Something an admin is told about, not asked to approve. Today: a phone that a staff code set up. */
+export const AdminNotificationSchema = z.object({
+  /** The phone's installation id; unique per hotel. */
+  id: IdSchema,
+  kind: z.literal("phone_bound_by_code"),
+  staff: z.object({ id: IdSchema, name: z.string(), role: StaffRoleSchema }),
+  /** Ready-to-show sentence, e.g. "Nora Quist set up a new phone with their code". */
+  message: z.string(),
+  phoneLabel: z.string().nullable(),
+  /** When the phone was bound. */
+  at: TimestampSchema,
+  /** Set once an admin revoked the phone (or it was unbound some other way). */
+  revokedAt: TimestampSchema.nullable(),
+});
+export type AdminNotification = z.infer<typeof AdminNotificationSchema>;
+export const AdminNotificationsResponse = z.object({ notifications: z.array(AdminNotificationSchema) });
+export const RevokeAdminNotificationResponse = z.object({ notification: AdminNotificationSchema });
 
 export const MeResponse = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("staff"), staff: StaffSelfSchema, property: PropertySchema }),
@@ -356,8 +388,8 @@ export const endpoints = {
   // sign-on (api-access)
   adminLogin: ep("POST", "/auth/admin", "installation", AdminLoginBody, AdminLoginResponse),
   pinLogin: ep("POST", "/auth/pin", "bound", PinLoginBody, StaffLoginResponse),
-  codeCheck: ep("POST", "/auth/code", "bound", CodeCheckBody, CodeCheckResponse),
-  pinCreate: ep("POST", "/auth/pin/create", "bound", PinCreateBody, StaffLoginResponse),
+  codeCheck: ep("POST", "/auth/code", "installation", CodeCheckBody, CodeCheckResponse),
+  pinCreate: ep("POST", "/auth/pin/create", "installation", PinCreateBody, StaffLoginResponse),
   logout: ep("POST", "/auth/logout", "session", Empty, Empty),
   me: ep("GET", "/auth/me", "session", Empty, MeResponse),
 
@@ -373,6 +405,10 @@ export const endpoints = {
   adminStaff: ep("GET", "/admin/staff", "adminProperty", Empty, AdminStaffResponse),
   createStaff: ep("POST", "/staff", "adminProperty", CreateStaffBody, CreateStaffResponse),
   issueStaffCode: ep("POST", "/staff/:id/codes", "adminProperty", Empty, IssueStaffCodeResponse),
+  /** Phones that a staff code set up in the admin's selected hotel, newest first. */
+  adminNotifications: ep("GET", "/admin/notifications", "adminProperty", Empty, AdminNotificationsResponse),
+  /** Unbind that phone from the hotel and end its sessions there. The person and their PIN stay. */
+  revokeAdminNotification: ep("POST", "/admin/notifications/:id/revoke", "adminProperty", Empty, RevokeAdminNotificationResponse),
 
   // map (api-work)
   floors: ep("GET", "/properties/:id/floors", "staff", Empty, FloorsResponse),

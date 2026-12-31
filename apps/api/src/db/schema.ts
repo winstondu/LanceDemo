@@ -105,6 +105,8 @@ export const installationProperties = sqliteTable(
     installationId: text("installation_id").notNull().references(() => installations.id, { onDelete: "cascade" }),
     propertyId: text("property_id").notNull().references(() => properties.id, { onDelete: "cascade" }),
     boundByAdminId: text("bound_by_admin_id"),
+    /** (added) Set when a one-time staff code bound the phone (no approval): whose code it was. The admin panel lists these as notifications. */
+    boundByCodeStaffId: text("bound_by_code_staff_id"),
     /** (added) */
     boundAt: integer("bound_at").notNull(),
     revokedAt: integer("revoked_at"),
@@ -166,6 +168,8 @@ export const staffCodes = sqliteTable(
     codeHash: text("code_hash").notNull(),
     expiresAt: integer("expires_at").notNull(),
     usedAt: integer("used_at"),
+    /** (added) The admin who issued the code, when known (null for seeded codes). */
+    issuedByAdminId: text("issued_by_admin_id"),
     /** (added) */
     createdAt: integer("created_at").notNull(),
   },

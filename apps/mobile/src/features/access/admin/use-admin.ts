@@ -1,6 +1,6 @@
-import type { AdminProperty } from "@lance/shared";
+import type { AdminNotification, AdminProperty } from "@lance/shared";
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { useSyncExternalStore } from "react";
+import { useEffect, useSyncExternalStore } from "react";
 import { api, queryClient, queryKeys } from "@/api";
 import { getPhone, updateAdminSession, usePhone, type AdminSession } from "@/state/phone";
 import { showBanner } from "@/ui";
@@ -81,4 +81,54 @@ export function useOpenReview(): OpenReview | null {
   );
   const token = usePhone().session?.token;
   return review?.token === token ? review : null;
+}
+
+// ───────────── notifications: phones a staff code set up ─────────────
+
+/**
+ * A code from an admin needs no approval, so the admin is told afterwards and can revoke the
+ * phone. An admin session has no live socket, so the panel asks every few seconds while it is open.
+ */
+export function useAdminNotifications(propertyId: string | null) {
+  return useQuery({
+    queryKey: queryKeys.adminNotifications(propertyId),
+    queryFn: async () => (await api("adminNotifications")).notifications,
+    enabled: propertyId !== null,
+    refetchInterval: 5_000,
+    staleTime: 0,
+  });
+}
+
+export function useRevokeNotification(propertyId: string | null) {
+  return useMutation({
+    mutationFn: (id: string) => api("revokeAdminNotification", { params: { id } }),
+    onSuccess: ({ notification }) => {
+      queryClient.setQueryData<AdminNotification[]>(queryKeys.adminNotifications(propertyId), (list) => list?.map((n) => (n.id === notification.id ? notification : n)));
+      // If it was this very phone, the hotel list changes too.
+      void queryClient.invalidateQueries({ queryKey: queryKeys.adminProperties });
+      void queryClient.invalidateQueries({ queryKey: ["installation"] });
+    },
+  });
+}
+
+/** Which notifications this admin session has already looked at. In memory only, like everything else. */
+let seen: { token: string; keys: Set<string> } | null = null;
+const seenKey = (n: AdminNotification) => `${n.id}:${n.at}`;
+function seenKeys(): Set<string> {
+  const token = getPhone().session?.token ?? "";
+  if (seen?.token !== token) seen = { token, keys: new Set() };
+  return seen.keys;
+}
+export function isNewNotification(n: AdminNotification): boolean {
+  return n.revokedAt === null && !seenKeys().has(seenKey(n));
+}
+/** Everything listed counts as seen once the admin leaves the panel. */
+export function useMarkSeenOnLeave(notifications: AdminNotification[] | undefined): void {
+  useEffect(
+    () => () => {
+      const keys = seenKeys();
+      for (const n of notifications ?? []) keys.add(seenKey(n));
+    },
+    [notifications],
+  );
 }

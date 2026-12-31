@@ -6,10 +6,11 @@
  * Role and hotel are checked on every request: the guard enforces the endpoint's level, and each
  * handler checks the hotel (requireBound / the admin's selected hotel / adminManages).
  */
-import { endpoints, MAX_PIN_FAILURES, serviceDateAt, type AccessRequestReview } from "@lance/shared";
+import { endpoints, MAX_PIN_FAILURES, serviceDateAt, type AccessRequestReview, type AdminNotification } from "@lance/shared";
 import { and, asc, desc, eq, gt, inArray, isNull, sql } from "drizzle-orm";
 import { Hono } from "hono";
-import { accessRequests, admins, installations, sessions, staff, staffCodes } from "../db/schema";
+import { revokePhone } from "../admin/actions";
+import { accessRequests, admins, installationProperties, installations, sessions, staff, staffCodes } from "../db/schema";
 import type { PropertyRow, StaffCodeRow, StaffRow } from "../db/schema";
 import { REPLACED_CODES_INSTANCE } from "../do/access-request-do";
 import {
@@ -162,47 +163,51 @@ route(accessRoutes, endpoints.pinLogin, async ({ c, body }) => {
 });
 
 /**
- * A usable one-time staff code of this hotel, with its owner. A code approves the person only:
- * the phone must already be bound (the callers are level "bound" and check the hotel first).
+ * A usable one-time staff code, with its owner. Without `propertyId` the hotel is whatever hotel
+ * the code belongs to (a phone that is not bound yet cannot name one); with it, a code of another
+ * hotel is reported like an unknown one.
  */
-async function loadUsableCode(propertyId: string, code: string): Promise<{ code: StaffCodeRow; person: StaffRow }> {
+async function loadUsableCode(propertyId: string | undefined, code: string): Promise<{ code: StaffCodeRow; person: StaffRow }> {
 	const row = await db().query.staffCodes.findFirst({ where: eq(staffCodes.codeHash, await codeHash(code)) });
 	const person = row ? await db().query.staff.findFirst({ where: eq(staff.id, row.staffId) }) : undefined;
-	// A code of another hotel is reported like an unknown one.
-	if (!row || !person || person.propertyId !== propertyId || person.status !== "active") {
-		fail("CODE_INVALID", undefined, "That code is not valid for this hotel.");
+	if (!row || !person || person.status !== "active" || (propertyId !== undefined && person.propertyId !== propertyId)) {
+		fail("CODE_INVALID", undefined, propertyId === undefined ? "That code is not valid." : "That code is not valid for this hotel.");
 	}
 	if (row.usedAt !== null) fail("CODE_USED", undefined, "That code was already used. Ask an admin for a new one.");
 	if (row.expiresAt <= Date.now()) fail("CODE_EXPIRED", undefined, "That code has expired. Ask an admin for a new one.");
 	return { code: row, person };
 }
 
-/** "I have a code": check it without consuming it. */
+/** "I have a code": check it without consuming it. Never binds the phone, and the phone need not be bound. */
 route(accessRoutes, endpoints.codeCheck, async ({ c, body }) => {
-	await requireBound(c, body.propertyId);
 	const { code, person } = await loadUsableCode(body.propertyId, body.code);
-	return { staff: { id: person.id, name: person.name, role: person.role }, purpose: code.purpose };
+	const [property, phoneBound] = await Promise.all([loadPropertySummary(person.propertyId), isBound(installationOf(c).id, person.propertyId)]);
+	return { staff: { id: person.id, name: person.name, role: person.role }, purpose: code.purpose, property, phoneBound };
 });
 
-/** Consume the code, set the PIN, clear lock and failures, sign on. Both code purposes and approved sign-ups. */
+/**
+ * Consume the code, set the PIN, clear lock and failures, sign on. Both code purposes and approved
+ * sign-ups. A code given by an admin needs no further approval: on a phone that is not bound to
+ * the code's hotel, this also binds it. The binding records whose code it was, which is what the
+ * hotel's admins see as a notification (and can revoke).
+ */
 route(accessRoutes, endpoints.pinCreate, async ({ c, body }) => {
-	await requireBound(c, body.propertyId);
-	const property = await loadPropertyRow(body.propertyId);
-	const { code, person } = await loadUsableCode(property.id, body.code);
+	const installation = installationOf(c);
+	const { code, person } = await loadUsableCode(body.propertyId, body.code);
+	const property = await loadPropertyRow(person.propertyId);
 	const pinHash = await hashSecret(body.pin);
 	const now = Date.now();
-	// One-time: only the request that flips used_at may set the PIN.
+	// One-time: only the request that flips used_at may set the PIN (and bind the phone).
 	const consumed = await db()
 		.update(staffCodes)
 		.set({ usedAt: now })
 		.where(and(eq(staffCodes.id, code.id), isNull(staffCodes.usedAt), gt(staffCodes.expiresAt, now)))
 		.returning({ id: staffCodes.id });
 	if (consumed.length === 0) fail("CODE_USED", undefined, "That code was already used. Ask an admin for a new one.");
-	const [updated] = await db()
-		.update(staff)
-		.set({ pinHash, failedPinCount: 0, lockedAt: null })
-		.where(eq(staff.id, person.id))
-		.returning();
+	const setPin = db().update(staff).set({ pinHash, failedPinCount: 0, lockedAt: null }).where(eq(staff.id, person.id));
+	const bindsPhone = !(await isBound(installation.id, property.id));
+	await runBatch(bindsPhone ? [setPin, bindStatement(installation.id, property.id, code.issuedByAdminId, now, person.id)] : [setPin]);
+	const updated = await db().query.staff.findFirst({ where: eq(staff.id, person.id) });
 	if (!updated) fail("NOT_FOUND", undefined, "No such staff member at this hotel.");
 	return signOnStaff(c, updated, property);
 });
@@ -350,12 +355,12 @@ route(accessRoutes, endpoints.adminStaff, async ({ c }) => {
 
 /** Flow C: the admin creates the account first and passes on a 7-day one-time pre-approval code. */
 route(accessRoutes, endpoints.createStaff, async ({ c, body }) => {
-	const { property } = await managedProperty(c);
-	const person = await planNewPerson(property, body);
+	const { adminId, property } = await managedProperty(c);
+	const person = await planNewPerson(property, body, Date.now(), adminId);
 	await runBatch(person.statements);
 	await broadcastToProperty(property.id, { type: "board.invalidate", reason: "staff" }).catch(() => 0);
 	return {
-		staff: toAdminStaff(person.staff, person.shift, property.demoNow, { ...person.code.row, usedAt: null }),
+		staff: toAdminStaff(person.staff, person.shift, property.demoNow, { ...person.code.row, usedAt: null, issuedByAdminId: adminId }),
 		code: person.code.issued,
 	};
 });
@@ -366,11 +371,11 @@ route(accessRoutes, endpoints.createStaff, async ({ c, body }) => {
  * Earlier unused codes of that person stop working.
  */
 route(accessRoutes, endpoints.issueStaffCode, async ({ c, params }) => {
-	const { property } = await managedProperty(c);
+	const { adminId, property } = await managedProperty(c);
 	const person = await db().query.staff.findFirst({ where: and(eq(staff.id, params.id), eq(staff.propertyId, property.id)) });
 	if (!person || person.status !== "active") fail("NOT_FOUND", undefined, "No such staff member at this hotel.");
 	const now = Date.now();
-	const code = await planStaffCode(person.id, person.pinHash === null ? "first_login" : "pin_reset", now);
+	const code = await planStaffCode(person.id, person.pinHash === null ? "first_login" : "pin_reset", now, adminId);
 	await runBatch([
 		db()
 			.update(staffCodes)
@@ -381,6 +386,48 @@ route(accessRoutes, endpoints.issueStaffCode, async ({ c, params }) => {
 	const listed = await loadAdminStaff(property, person.id);
 	if (!listed) fail("NOT_FOUND", undefined, "No such staff member at this hotel.");
 	return { staff: listed, code: code.issued };
+});
+
+// ───────────── notifications: phones a staff code set up ─────────────
+
+/**
+ * A code needs no approval, so the admin is told instead. A notification is a binding made by a
+ * code; it stays listed (as revoked) after the phone is unbound, and goes when access data is cleared.
+ */
+async function loadNotifications(propertyId: string, installationId?: string): Promise<AdminNotification[]> {
+	const rows = await db()
+		.select({ binding: installationProperties, person: staff, phoneLabel: installations.label })
+		.from(installationProperties)
+		.innerJoin(staff, eq(staff.id, installationProperties.boundByCodeStaffId))
+		.innerJoin(installations, eq(installations.id, installationProperties.installationId))
+		.where(and(eq(installationProperties.propertyId, propertyId), installationId === undefined ? undefined : eq(installationProperties.installationId, installationId)))
+		.orderBy(desc(installationProperties.boundAt))
+		.limit(50);
+	return rows.map(({ binding, person, phoneLabel }) => ({
+		id: binding.installationId,
+		kind: "phone_bound_by_code" as const,
+		staff: { id: person.id, name: person.name, role: person.role },
+		message: `${person.name} set up a new phone with their code`,
+		phoneLabel,
+		at: binding.boundAt,
+		revokedAt: binding.revokedAt,
+	}));
+}
+
+route(accessRoutes, endpoints.adminNotifications, async ({ c }) => {
+	const { property } = await managedProperty(c);
+	return { notifications: await loadNotifications(property.id) };
+});
+
+/** Unbind the phone from this hotel and end its sessions there. The person and their new PIN stay. */
+route(accessRoutes, endpoints.revokeAdminNotification, async ({ c, params }) => {
+	const { property } = await managedProperty(c);
+	const [before] = await loadNotifications(property.id, params.id);
+	if (!before) fail("NOT_FOUND", undefined, "No such notification.");
+	if (before.revokedAt === null) await revokePhone(params.id, property.id);
+	const [notification] = await loadNotifications(property.id, params.id);
+	if (!notification) fail("NOT_FOUND", undefined, "No such notification.");
+	return { notification };
 });
 
 /** GET /api/live/request/:id → the request's AccessRequestDO (WebSocket). */

@@ -13,12 +13,7 @@ import { countdown, requestOutcome } from "./logic";
 import type { PersonDetails } from "./parts/PersonForm";
 import { useAccessRequest } from "./use-access-request";
 
-/**
- * `staffCode`: a one-time code the person typed before the phone was bound ("I have a code" on an
- * unbound phone). A code never binds a phone, so the phone is requested first; once it is approved
- * the code is checked against the hotel it now belongs to, and the person creates a PIN.
- */
-export function RequestCode({ wantsPhone, person, staffCode, onBack }: { wantsPhone: boolean; person: PersonDetails | null; staffCode?: string; onBack: () => void }) {
+export function RequestCode({ wantsPhone, person, onBack }: { wantsPhone: boolean; person: PersonDetails | null; onBack: () => void }) {
   const router = useRouter();
   const { view, restart } = useAccessRequest({ wantsPhone, wantsUser: person !== null, name: person?.name, role: person?.role });
   const outcome = view.phase === "live" ? requestOutcome(view.state) : null;
@@ -29,16 +24,7 @@ export function RequestCode({ wantsPhone, person, staffCode, onBack }: { wantsPh
     if (setup) router.replace(routes.createPin(setup.propertyId, setup.setupCode));
   }, [setup?.setupCode]);
 
-  // Phone approved and a code is waiting: on to the code, which can be checked now that the hotel is known.
-  const codeHotel = staffCode && outcome?.kind === "phone-approved" ? outcome.propertyId : null;
-  useEffect(() => {
-    if (!codeHotel || !staffCode) return;
-    router.dismissTo(routes.home);
-    router.push(routes.property(codeHotel));
-    router.push(routes.code(codeHotel, staffCode));
-  }, [codeHotel]);
-
-  if (view.phase === "creating" || setup || codeHotel) {
+  if (view.phase === "creating" || setup) {
     return (
       <Screen testID="request-creating" header={<Header title="" onBack={onBack} />}>
         <Loading />
@@ -97,10 +83,10 @@ export function RequestCode({ wantsPhone, person, staffCode, onBack }: { wantsPh
       />
     );
   }
-  return <CodeCard state={view.state} person={person} hasStaffCode={Boolean(staffCode)} reconnecting={view.reconnecting} onBack={onBack} />;
+  return <CodeCard state={view.state} person={person} reconnecting={view.reconnecting} onBack={onBack} />;
 }
 
-function CodeCard({ state, person, hasStaffCode, reconnecting, onBack }: { state: AccessRequestState; person: PersonDetails | null; hasStaffCode: boolean; reconnecting: boolean; onBack: () => void }) {
+function CodeCard({ state, person, reconnecting, onBack }: { state: AccessRequestState; person: PersonDetails | null; reconnecting: boolean; onBack: () => void }) {
   const [now, setNow] = useState(Date.now);
   useEffect(() => {
     const timer = setInterval(() => setNow(Date.now()), 1000);
@@ -135,11 +121,6 @@ function CodeCard({ state, person, hasStaffCode, reconnecting, onBack }: { state
       <AppText variant="small" center>
         Asking for: {asking}
       </AppText>
-      {hasStaffCode ? (
-        <AppText variant="small" center testID="request-then-pin">
-          Once this phone is approved, you'll create your PIN with the code you entered.
-        </AppText>
-      ) : null}
     </Screen>
   );
 }

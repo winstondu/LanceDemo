@@ -6,7 +6,7 @@ The app is built and deployed: https://lance.winstondu.com, with its admin conso
 
 ## Status on 2026-12-28
 
-**The main story and the full acceptance suite pass on the deployed site, and every automated check passes on a local stack. Nothing has been tried on a real phone.** In the per-check tables below, a Live result of "earlier" predates this last run; the acceptance suite has since passed on the current version.
+**The main story and the full acceptance suite pass on the deployed site, and every automated check passes on a local stack. Nothing has been tried on a real phone.** The one exception is the latest change, codes that need no approval (C7, C8 and C9), which is recorded as not run until its checks have been repeated. In the per-check tables below, a Live result of "earlier" predates this last run; the acceptance suite has since passed on the current version.
 
 | Where | What ran | Result |
 |---|---|---|
@@ -128,9 +128,10 @@ Step 7 uses Priya, but the new housekeeper can be assigned rooms too: new staff 
 | C4 | Use an admin-issued reset code | The person creates a new PIN, and the account unlocks | P0 | E2E | pass | earlier |
 | C5 | Admin creates a person; they enter their pre-approval code | They create a PIN and sign on without further approval | P0 | E2E | pass | earlier |
 | C6 | Reuse a code, or use one after 7 days | Refused | P1 | API | pass | earlier (reuse only) |
-| C7 | Use a pre-approval code on an unbound phone | It does not bind the phone | P1 | API | pass | not run |
-| C8 | On an unbound phone, choose **I have a code**, enter a pre-approval code, and have an admin approve the phone | The admin is asked for the phone only; the person then creates a PIN and is signed on. A wrong code is explained after approval and can be corrected | P0 | E2E | pass | pass (second run; first run timed out loading the app) |
-| C8 | Close the app after approval but before creating a PIN | An admin-issued code lets the person finish | P1 | E2E | pass | earlier |
+| C7 | On an unbound phone, enter a valid code but stop before creating a PIN | Checking the code alone does not bind the phone; creating the PIN does | P1 | API | not run | not run |
+| C8 | On an unbound phone, choose **Bind a new property**, then **I have a code**, enter an admin-issued code and create a PIN | The person is signed on and the phone is bound to their hotel, with no admin action. A wrong, used or expired code is explained on the code screen, and the phone stays unbound | P0 | E2E | not run | not run |
+| C9 | After C8, open the admin panel; then tap **Revoke** on the notification | The panel shows a notification naming the person and the time. Revoke sends that phone back to the first screen without the hotel; the account and PIN are kept. A code used on an already-bound phone produces no notification | P0 | E2E | not run | not run |
+| C10 | Close the app after approval but before creating a PIN | An admin-issued code lets the person finish | P1 | E2E | pass | earlier |
 
 ## 4. Floor plans
 
@@ -218,6 +219,7 @@ These flows should match the original demo.
 | Status shows whether the backend works and can save changes | pass | pass |
 | Every data table opens, and the floors are drawn | pass | pass |
 | Every reset, clear and single-row action does what it says | pass | pass |
+| Notifications of phones set up with a code are listed | not run | not run |
 | Open phones react to each reset | pass | earlier |
 
 ## Ready to share

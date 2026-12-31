@@ -10,6 +10,7 @@ import { colors, radius, spacing } from "@/theme";
 import { AppText, BannerSlot, Button, EmptyState, Header, InlineError, Loading, Screen } from "@/ui";
 import { OptionRow } from "../parts/OptionRow";
 import { HotelRows, HotelSheet } from "./HotelSheet";
+import { Notifications } from "./Notifications";
 import { selectedHotel, useAdmin, useAdminProperties, useChooseHotel, useOpenReview } from "./use-admin";
 
 export default function AdminPanel() {
@@ -95,6 +96,7 @@ function Panel({ session }: { session: AdminSession }) {
           </View>
           {session.properties.length > 1 ? <Button label="Change" size="small" variant="secondary" testID="admin-change-hotel" onPress={() => setChanging(true)} /> : null}
         </View>
+        {hotel ? <Notifications propertyId={hotel.id} hotelName={hotel.name} /> : null}
         {review ? (
           <OptionRow icon="hourglass-outline" title="Finish your review" body={`${review.label} is waiting for your answer.`} testID="admin-open-review" onPress={() => router.push(routes.adminReview(review.code))} />
         ) : null}
